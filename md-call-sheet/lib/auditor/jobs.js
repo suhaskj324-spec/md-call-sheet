@@ -73,7 +73,14 @@ export async function step({ jobId } = {}) {
   try {
     const job = await pickJob(jobId);
     if (!job) return { idle: true };
-    if (job.phase === "discover") return await discoverStep(job);
+    if (job.phase === "discover") {
+      // Interleave: audit what's already been found between category searches,
+      // so results show up early instead of after every search finishes.
+      const ready = job.queue.some(id => job.items[id].s === "pending" && (job.items[id].nextAt || 0) <= now());
+      if (ready && job.lastWas === "discover") { job.lastWas = "audit"; return await auditStep(job); }
+      job.lastWas = "discover";
+      return await discoverStep(job);
+    }
     if (job.phase === "audit") return await auditStep(job);
     return { job: await finish(job) };
   } finally { await release(); }
@@ -113,6 +120,7 @@ async function auditStep(job) {
   const nextId = job.queue.find(id => job.items[id].s === "pending" && (job.items[id].nextAt || 0) <= t);
   if (!nextId) {
     const waiting = job.queue.filter(id => job.items[id].s === "pending");
+    if (job.phase === "discover") { await save(job); return { job }; }
     if (waiting.length) { await save(job); return { job, waitMs: Math.max(1000, Math.min(...waiting.map(id => job.items[id].nextAt || 0)) - t) }; }
     return { job: await finish(job) };
   }

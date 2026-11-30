@@ -69,14 +69,15 @@ const OVERPASS = [
 const oq = s => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
 async function overpass(query) {
-  let lastErr;
+  let lastErr; const t0 = Date.now();
   for (const url of OVERPASS) {
+    if (Date.now() - t0 > 150000) break; // stay inside the function time limit
     try {
       const r = await fetchWithTimeout(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: "data=" + encodeURIComponent(query),
-      }, 55000);
+      }, 100000);
       if (!r.ok) { lastErr = new Error("Overpass " + r.status); continue; }
       const j = await r.json();
       if (Array.isArray(j.elements)) return j.elements;
@@ -119,7 +120,7 @@ export async function discoverOSM({ county, city, category, limit = 50 }) {
   if (city) areaSel = `rel(area.md)["name"="${oq(city)}"]["boundary"~"administrative|census"];map_to_area->.c;`;
   else if (county) areaSel = `rel(area.md)["boundary"="administrative"]["admin_level"="6"]["name"="${oq(OSM_COUNTY_NAME[county] || county)}"];map_to_area->.c;`;
   else areaSel = `area(${MD_AREA})->.c;`;
-  const q = `[out:json][timeout:50];area(${MD_AREA})->.md;${areaSel}(${filters});out center tags ${Math.min(400, limit * 4)};`;
+  const q = `[out:json][timeout:90];area(${MD_AREA})->.md;${areaSel}(${filters});out center tags ${Math.min(400, limit * 4)};`;
   const els = await overpass(q);
   const out = [], seen = new Set();
   for (const el of els) {
