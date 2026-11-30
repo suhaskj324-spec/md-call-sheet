@@ -21,7 +21,17 @@ async function openBrowser() {
   const mode = browserMode();
   if (mode === "browserless") {
     const host = process.env.BROWSERLESS_HOST || "production-sfo.browserless.io";
-    return chromium.connectOverCDP(`wss://${host}?token=${encodeURIComponent(process.env.BROWSERLESS_TOKEN)}&timeout=180000`, { timeout: 30000 });
+    const ms = Math.min(120000, +process.env.BROWSERLESS_TIMEOUT_MS || 110000); // free plan: 2-minute sessions
+    try {
+      return await chromium.connectOverCDP(`wss://${host}?token=${encodeURIComponent(process.env.BROWSERLESS_TOKEN)}&timeout=${ms}`, { timeout: 30000 });
+    } catch (e) {
+      const m = String(e?.message || e);
+      // A 4xx from Browserless means a setup problem (bad token, plan limit) — retrying won't help.
+      if (/(400|401|403)|Bad Request|Unauthorized|Forbidden|invalid token/i.test(m)) {
+        throw Object.assign(new Error("Browserless refused the connection: " + m.replace(/s+/g, " ").slice(0, 220) + " — check BROWSERLESS_TOKEN in Vercel."), { code: "nobrowser" });
+      }
+      throw e;
+    }
   }
   if (mode === "cdp") return chromium.connectOverCDP(process.env.BROWSER_WS_ENDPOINT, { timeout: 30000 });
   if (mode === "local") return chromium.launch({ channel: process.env.AUDIT_BROWSER_CHANNEL || "chrome", headless: true });
@@ -208,14 +218,14 @@ const CONTACT_FACTS = () => {
 /* ---------- helpers ---------- */
 
 async function gotoSafe(page, url) {
-  try { return await page.goto(url, { waitUntil: "load", timeout: 35000 }); }
+  try { return await page.goto(url, { waitUntil: "load", timeout: 25000 }); }
   catch (e) {
-    if (/Timeout/i.test(String(e))) { try { return await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 }); } catch {} }
+    if (/Timeout/i.test(String(e))) { try { return await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 }); } catch {} }
     throw e;
   }
 }
 async function settle(page) {
-  await page.waitForLoadState("networkidle", { timeout: 6000 }).catch(() => {});
+  await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => {});
   // Scroll once so lazy images and sticky headers behave like a visitor sees them.
   await page.evaluate(async () => { const h = document.documentElement.scrollHeight; for (let y = 0; y < Math.min(h, 6000); y += 700) { scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } scrollTo(0, 0); }).catch(() => {});
   await page.waitForTimeout(700);
@@ -281,7 +291,7 @@ export async function browseSite(url, { robotsRules = [], linkChecks = 12 } = {}
 
     // One extra page: contact / booking, if robots.txt allows it.
     const contactUrl = pickContactPage(result.desktop, result.finalUrl);
-    if (contactUrl && contactUrl.split("#")[0] !== result.finalUrl.split("#")[0]) {
+    if (contactUrl && contactUrl.split("#")[0] !== result.finalUrl.split("#")[0] && Date.now() - t0 < 45000) {
       let path = "/"; try { path = new URL(contactUrl).pathname; } catch {}
       if (robotsAllows(robotsRules, path)) {
         try {

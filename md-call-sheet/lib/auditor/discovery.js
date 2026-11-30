@@ -5,6 +5,7 @@
 // Nothing is invented: a business only exists here if a source returned it.
 import { fetchWithTimeout, str, normUrl, isDirectoryHost, phone10, errText, uid } from "./util.js";
 import businessLeads from "../../data/leads.js";
+import { redis } from "../../api/_lib.js";
 
 export const MD_AREA = 3600162112;
 
@@ -61,30 +62,64 @@ export function profileFor(category) {
 
 /* ---------------- OpenStreetMap ---------------- */
 
+// Fastest-answering public servers first (measured 2026-11-30: mail.ru ~7s, overpass-api.de often "at capacity").
 const OVERPASS = [
-  "https://overpass-api.de/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
 ];
-const oq = s => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+const oq = s => String(s).replace(/[\\"]/g, c => "\\" + c);
 
 async function overpass(query) {
   let lastErr; const t0 = Date.now();
   for (const url of OVERPASS) {
-    if (Date.now() - t0 > 150000) break; // stay inside the function time limit
+    if (Date.now() - t0 > 120000) break; // stay well inside the function time limit
     try {
       const r = await fetchWithTimeout(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: "data=" + encodeURIComponent(query),
-      }, 100000);
-      if (!r.ok) { lastErr = new Error("Overpass " + r.status); continue; }
-      const j = await r.json();
-      if (Array.isArray(j.elements)) return j.elements;
-      lastErr = new Error("Overpass answer");
+      }, 45000);
+      if (!r.ok) { lastErr = new Error(`map server ${new URL(url).hostname} answered ${r.status}`); continue; }
+      const j = await r.json().catch(() => null);
+      if (j && Array.isArray(j.elements)) return j.elements;
+      lastErr = new Error("map server sent an unreadable answer");
     } catch (e) { lastErr = e; }
   }
-  throw lastErr || new Error("Overpass unavailable");
+  throw lastErr || new Error("Map servers unavailable");
+}
+
+// County / town outline from OpenStreetMap's Nominatim, looked up once and kept in Redis.
+// Searching a bounding box and then keeping points inside the outline is ~10x faster on the
+// public Overpass servers than asking them to compute the area themselves.
+const MD_BOX = [37.88, -79.49, 39.73, -75.04];
+async function placeShape(kind, name) {
+  const key = `au:geo:${kind}:${name.toLowerCase()}`;
+  const [cached] = await redis(["GET", key]);
+  if (cached) return JSON.parse(cached);
+  const q = kind === "county" ? (name === "Baltimore City" ? "Baltimore, Maryland, USA" : `${name}, Maryland, USA`) : `${name}, Maryland, USA`;
+  const r = await fetchWithTimeout("https://nominatim.openstreetmap.org/search?" + new URLSearchParams({ q, format: "json", limit: "1", polygon_geojson: "1", polygon_threshold: "0.002", countrycodes: "us" }), {}, 20000);
+  if (!r.ok) throw new Error("Couldn't look up the outline of " + name + " (" + r.status + ")");
+  const hit = (await r.json())[0];
+  if (!hit) throw new Error("Couldn't find " + name + " on the map");
+  const bb = hit.boundingbox.map(Number); // [south, north, west, east]
+  const shape = { box: [bb[0], bb[2], bb[1], bb[3]], geo: /Polygon/.test(hit.geojson?.type || "") ? hit.geojson : null };
+  await redis(["SET", key, JSON.stringify(shape)]);
+  return shape;
+}
+function inRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function inShape(lat, lon, geo) {
+  if (!geo || lat == null || lon == null) return true;
+  const polys = geo.type === "Polygon" ? [geo.coordinates] : geo.coordinates;
+  return polys.some(p => inRing(lon, lat, p[0]) && !p.slice(1).some(h => inRing(lon, lat, h)));
 }
 
 function osmToBiz(el, category, county) {
@@ -115,24 +150,23 @@ function osmToBiz(el, category, county) {
 export async function discoverOSM({ county, city, category, limit = 50 }) {
   const cat = CATEGORIES[category];
   if (!cat) throw new Error("Unknown category for OpenStreetMap: " + category);
-  const filters = cat.osm.map(([k, v]) => `nwr(area.c)["${oq(k)}"="${oq(v)}"]["name"][!"brand"][!"brand:wikidata"];`).join("");
-  let areaSel;
-  if (city) areaSel = `rel(area.md)["name"="${oq(city)}"]["boundary"~"administrative|census"];map_to_area->.c;`;
-  else if (county) areaSel = `rel(area.md)["boundary"="administrative"]["admin_level"="6"]["name"="${oq(OSM_COUNTY_NAME[county] || county)}"];map_to_area->.c;`;
-  else areaSel = `area(${MD_AREA})->.c;`;
-  const q = `[out:json][timeout:90];area(${MD_AREA})->.md;${areaSel}(${filters});out center tags ${Math.min(400, limit * 4)};`;
+  const shape = city ? await placeShape("city", city) : county ? await placeShape("county", county) : await placeShape("state", "Maryland").catch(() => ({ box: MD_BOX, geo: null }));
+  const bb = shape.box.map(x => x.toFixed(4)).join(",");
+  const filters = cat.osm.map(([k, v]) => `nwr["${oq(k)}"="${oq(v)}"]["name"][!"brand"][!"brand:wikidata"](${bb});`).join("");
+  const q = `[out:json][timeout:40];(${filters});out center tags ${Math.min(600, limit * 8)};`;
   const els = await overpass(q);
   const out = [], seen = new Set();
+  let outside = 0;
   for (const el of els) {
     const b = osmToBiz(el, category, county);
     if (!b || seen.has(b.key)) continue;
-    if (city && b.city && b.city.toLowerCase() !== city.toLowerCase()) { /* outside the named town's address */ }
+    if (!inShape(b.lat, b.lon, shape.geo)) { outside++; continue; }
     if (!b.city && city) b.city = city;
     seen.add(b.key); out.push(b);
   }
   // Businesses with a website first (they can be audited), then those without.
   out.sort((a, b) => (b.website ? 1 : 0) - (a.website ? 1 : 0));
-  return { items: out.slice(0, limit), note: `${els.length} map records returned` };
+  return { items: out.slice(0, limit), note: `${els.length} map records, ${outside} outside ${city || county || "Maryland"}` };
 }
 
 /* ---------------- Google Places (New) ---------------- */

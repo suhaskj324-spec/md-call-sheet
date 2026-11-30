@@ -108,6 +108,7 @@ async function discoverStep(job) {
   if (!task) { job.phase = "audit"; logLine(job, `Discovery finished: ${job.counts.discovered} businesses, ${job.counts.queued} queued`); await saveFromWorker(job); return { job }; }
   const p = job.params;
   try {
+    logLine(job, `Searching for ${task.category || "Call Sheet leads"} in ${p.city || p.county || "Maryland"}…`); await saveFromWorker(job);
     const res = await discover({ source: p.source, county: p.county, city: p.city, category: task.category, limit: task.limit });
     const all = await hgetAllJSON(AK.biz);
     let withSite = 0, added = 0;
@@ -161,6 +162,7 @@ async function auditStep(job) {
     if (sum.opp >= Math.max(75, job.params.minOpp)) await alert("opportunity", `High-opportunity lead: ${sum.name} (${sum.opp}/100)`, "#/report/" + nextId);
   } catch (e) {
     if (e.code === "nobrowser") {
+      job.error = e.message;
       it.s = "pending"; job.state = "paused"; job.error = e.message; logLine(job, "Paused: " + e.message);
       await alert("job", e.message, "#/settings");
     } else {
