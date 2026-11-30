@@ -2,7 +2,7 @@
 // function limit. Same team-password session as the Call Sheet; no secrets ever reach the page.
 import { guard, body, redis, storageReady } from "./_lib.js";
 import { AK, hgetJSON, hsetJSON, hgetAllJSON, getJSON, readList, getSettings, saveSettings, pushList } from "../lib/auditor/store.js";
-import { createJob, setJobState, step } from "../lib/auditor/jobs.js";
+import { createJob, setJobState, step, stopAll } from "../lib/auditor/jobs.js";
 import { syncMany } from "../lib/auditor/sync.js";
 import { buildOutreach } from "../lib/auditor/audit.js";
 import { COUNTIES, CATEGORIES, placesReady } from "../lib/auditor/discovery.js";
@@ -31,7 +31,7 @@ export default async function handler(req, res) {
   }
 }
 
-const POST_ACTIONS = new Set(["job", "job-action", "work", "sync", "outreach", "outreach-approve", "settings", "alerts-seen", "wlead-note"]);
+const POST_ACTIONS = new Set(["job", "job-action", "stop-all", "work", "sync", "outreach", "outreach-approve", "settings", "alerts-seen", "wlead-note"]);
 
 const ACTIONS = {
   async status(req, res) {
@@ -149,6 +149,10 @@ const ACTIONS = {
   async "job-action"(req, res, b) {
     if (!["pause", "resume", "cancel", "retry"].includes(b.action)) return bad(res, "Bad action");
     res.json({ job: await setJobState(String(b.id || ""), b.action) });
+  },
+
+  async "stop-all"(req, res) {
+    res.json({ stopped: await stopAll() });
   },
 
   async work(req, res, b) {

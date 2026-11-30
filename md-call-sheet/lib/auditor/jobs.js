@@ -32,6 +32,7 @@ export async function createJob(p) {
     job.params.label = job.params.label || "Single site: " + b.name; job.params.reaudit = true;
   } else if (source === "reaudit") {
     const ids = (p.ids || []).map(String).slice(0, 300);
+    if (!ids.length) throw new Error("Select at least one business to re-audit");
     job.queue = ids; for (const id of ids) job.items[id] = { s: "pending", tries: 0 };
     job.phase = "audit"; job.counts.queued = ids.length; job.params.reaudit = true; job.params.label = job.params.label || `Re-audit ${ids.length} business${ids.length > 1 ? "es" : ""}`;
   } else {
@@ -47,12 +48,28 @@ export async function createJob(p) {
 
 function logLine(job, text) { job.log.push({ at: now(), text: String(text).slice(0, 300) }); if (job.log.length > 60) job.log = job.log.slice(-60); }
 const save = job => { job.updatedAt = now(); return hsetJSON(AK.jobs, job.id, job); };
+// Used by the worker: if someone pressed Stop or Pause while a site was being audited,
+// keep that decision instead of writing the job back as "running".
+async function saveFromWorker(job) {
+  const stored = await hgetJSON(AK.jobs, job.id);
+  if (stored && job.state === "running" && (stored.state === "cancelled" || stored.state === "paused")) {
+    job.state = stored.state;
+    logLine(job, stored.state === "cancelled" ? "Stopped after finishing the current website" : "Paused after finishing the current website");
+  }
+  return save(job);
+}
+
+export async function stopAll() {
+  const jobs = Object.values(await hgetAllJSON(AK.jobs)).filter(j => j.state === "running" || j.state === "paused");
+  for (const j of jobs) { j.state = "cancelled"; logLine(j, "Stopped by you (Stop all). Results so far are kept"); await save(j); }
+  return jobs.length;
+}
 
 export async function setJobState(id, action) {
   const job = await hgetJSON(AK.jobs, id); if (!job) throw new Error("Job not found");
   if (action === "pause" && job.state === "running") { job.state = "paused"; logLine(job, "Paused"); }
   else if (action === "resume" && (job.state === "paused" || job.state === "failed")) { job.state = "running"; job.error = ""; logLine(job, "Resumed"); }
-  else if (action === "cancel" && job.state !== "done") { job.state = "cancelled"; logLine(job, "Cancelled"); }
+  else if (action === "cancel" && job.state !== "done") { job.state = "cancelled"; logLine(job, "Stopped by you. Results so far are kept"); }
   else if (action === "retry") {
     let n = 0; for (const it of Object.values(job.items)) if (it.s === "failed") { it.s = "pending"; it.tries = 0; it.nextAt = 0; n++; }
     if (n) { job.state = "running"; job.phase = "audit"; job.counts.failed -= n; logLine(job, `Retrying ${n} failed item(s)`); }
@@ -88,7 +105,7 @@ export async function step({ jobId } = {}) {
 
 async function discoverStep(job) {
   const task = job.tasks.find(t => !t.done);
-  if (!task) { job.phase = "audit"; logLine(job, `Discovery finished: ${job.counts.discovered} businesses, ${job.counts.queued} queued`); await save(job); return { job }; }
+  if (!task) { job.phase = "audit"; logLine(job, `Discovery finished: ${job.counts.discovered} businesses, ${job.counts.queued} queued`); await saveFromWorker(job); return { job }; }
   const p = job.params;
   try {
     const res = await discover({ source: p.source, county: p.county, city: p.city, category: task.category, limit: task.limit });
@@ -110,7 +127,7 @@ async function discoverStep(job) {
     if (task.tries >= MAX_TRIES) { task.done = true; task.error = errText(e); logLine(job, `${task.category}: discovery failed — ${errText(e)}`); await alert("job", `Discovery failed for ${task.category}: ${errText(e)}`, "#/discover"); }
     else logLine(job, `${task.category}: discovery error, will retry — ${errText(e)}`);
   }
-  await save(job);
+  await saveFromWorker(job);
   return { job };
 }
 
@@ -120,16 +137,16 @@ async function auditStep(job) {
   const nextId = job.queue.find(id => job.items[id].s === "pending" && (job.items[id].nextAt || 0) <= t);
   if (!nextId) {
     const waiting = job.queue.filter(id => job.items[id].s === "pending");
-    if (job.phase === "discover") { await save(job); return { job }; }
-    if (waiting.length) { await save(job); return { job, waitMs: Math.max(1000, Math.min(...waiting.map(id => job.items[id].nextAt || 0)) - t) }; }
+    if (job.phase === "discover") { await saveFromWorker(job); return { job }; }
+    if (waiting.length) { await saveFromWorker(job); return { job, waitMs: Math.max(1000, Math.min(...waiting.map(id => job.items[id].nextAt || 0)) - t) }; }
     return { job: await finish(job) };
   }
   const it = job.items[nextId];
   if (!job.params.reaudit) {
     const s = await hgetJSON(AK.sum, nextId);
-    if (s?.auditedAt && t - s.auditedAt < RECENT_MS && s.auditStatus !== "failed") { it.s = "skipped"; it.why = "audited in the last 7 days"; job.counts.skipped++; await save(job); return { job }; }
+    if (s?.auditedAt && t - s.auditedAt < RECENT_MS && s.auditStatus !== "failed") { it.s = "skipped"; it.why = "audited in the last 7 days"; job.counts.skipped++; await saveFromWorker(job); return { job }; }
   }
-  it.s = "running"; it.startedAt = t; await save(job);
+  it.s = "running"; it.startedAt = t; await saveFromWorker(job);
   try {
     const sum = await runAudit(nextId, { jobId: job.id });
     it.s = "done"; it.status = sum.auditStatus; it.quality = sum.quality; it.opp = sum.opp;
@@ -152,7 +169,7 @@ async function auditStep(job) {
       else { it.s = "pending"; it.nextAt = now() + 60000 * it.tries; logLine(job, `Error, retrying in ${it.tries} min: ${errText(e)}`); }
     }
   }
-  await save(job);
+  await saveFromWorker(job);
   return { job };
 }
 
@@ -162,7 +179,7 @@ async function finish(job) {
     const c = job.counts;
     logLine(job, `Finished: ${c.audited} audited, ${c.noWebsite} without a website, ${c.inaccessible} unreachable, ${c.failed} failed, ${c.highOpp} high-opportunity`);
     await alert("job", `Batch "${job.params.label}" finished — ${c.audited} audited, ${c.highOpp} high-opportunity`, "#/leads");
-    await save(job);
+    await saveFromWorker(job);
   }
   return job;
 }

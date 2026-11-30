@@ -488,7 +488,7 @@ VIEWS.discover = async v => {
     </div>
     <div class="row" style="margin-top:16px"><button class="btn" id="m-go">${icon("search")}Audit this website</button></div>
   </div>
-  <div class="card glass"><div class="card-head"><h2>${icon("history")}Batches</h2><span class="muted small" id="pump-state"></span></div><div class="list" id="jobs"></div></div>`;
+  <div class="card glass"><div class="card-head"><h2>${icon("history")}Batches</h2><span class="row"><span class="muted small" id="pump-state"></span><button class="btn stop" id="stop-all" hidden>${icon("x")}Stop all</button></span></div><div class="list" id="jobs"></div></div>`;
   $("d-cats").onclick = e => { const b = e.target.closest("[data-cat]"); if (!b) return; const c = b.dataset.cat; f.categories = f.categories.includes(c) ? f.categories.filter(x => x !== c) : f.categories.concat(c); b.setAttribute("aria-pressed", f.categories.includes(c)); };
   const read = () => Object.assign(f, { source: $("d-source").value, county: $("d-county").value, city: $("d-city").value.trim(), discoverCount: +$("d-count").value, maxAudits: +$("d-max").value, minOpp: +$("d-minopp").value, autoSync: $("d-auto").checked });
   v.querySelectorAll("#d-source,#d-county,#d-city,#d-count,#d-max,#d-minopp,#d-auto").forEach(el => el.onchange = read);
@@ -500,18 +500,20 @@ async function drawJobs() {
   const el = $("jobs"); if (!el) return;
   const { jobs } = await get("jobs"); S.jobs = jobs;
   S.running = jobs.filter(j => j.state === "running").length; renderNav(route);
+  const sa = $("stop-all"); if (sa) sa.hidden = !jobs.some(j => j.state === "running" || j.state === "paused");
   el.innerHTML = jobs.length ? jobs.map(j => { const pct = j.phase === "discover" ? 4 : j.total ? Math.round(j.done / j.total * 100) : 100; const c = j.counts; return `<div class="job glass-in">
     <div class="job-top"><b>${esc(j.params.label)}</b><span class="chip ${j.state === "done" ? "good" : j.state === "running" ? "info" : j.state === "paused" ? "avg" : "vpoor"}">${esc(j.state)}${j.state === "running" ? " · " + esc(j.phase) : ""}</span><span class="muted small">${esc(ago(j.createdAt))}</span><span class="spacer"></span>
       ${j.state === "running" ? `<button class="btn" data-job="${j.id}" data-act="pause">Pause</button>` : ""}${j.state === "paused" ? `<button class="btn primary" data-job="${j.id}" data-act="resume">Resume</button>` : ""}
-      ${j.failedIds.length ? `<button class="btn" data-job="${j.id}" data-act="retry">Retry ${j.failedIds.length} failed</button>` : ""}${["running", "paused"].includes(j.state) ? `<button class="btn" data-job="${j.id}" data-act="cancel">Cancel</button>` : ""}</div>
+      ${j.failedIds.length ? `<button class="btn" data-job="${j.id}" data-act="retry">Retry ${j.failedIds.length} failed</button>` : ""}${["running", "paused"].includes(j.state) ? `<button class="btn stop" data-job="${j.id}" data-act="cancel">${icon("x")}Stop batch</button>` : ""}</div>
     <div class="prog ${j.state === "running" ? "run" : ""}"><i style="width:${pct}%"></i></div>
     <div class="job-stats"><span><b>${c.discovered}</b> discovered</span><span><b>${j.done}/${j.total}</b> processed</span><span><b>${c.audited}</b> audited</span><span><b>${c.noWebsite}</b> no website</span><span><b>${c.inaccessible}</b> unreachable</span><span><b>${c.highOpp}</b> high-opportunity</span><span><b>${c.synced}</b> synced</span>${c.chains ? `<span><b>${c.chains}</b> chains skipped</span>` : ""}${c.failed ? `<span style="color:#ff9d8a"><b>${c.failed}</b> failed</span>` : ""}</div>
     ${j.error ? `<p class="small" style="color:#ffc58a;margin:0">${esc(j.error)}</p>` : ""}
     <ul class="job-log">${j.log.slice(-4).reverse().map(l => `<li>${esc(l.text)}</li>`).join("")}</ul></div>`; }).join("") : `<p class="muted">No batches yet.</p>`;
 }
 document.addEventListener("click", async e => {
+  if (e.target.closest("#stop-all")) { try { const r = await post("stop-all"); toast(r.stopped ? `Stopped ${r.stopped} batch${r.stopped > 1 ? "es" : ""}. Results so far are kept` : "Nothing to stop"); await drawJobs(); } catch (err) { toast(err.message); } return; }
   const b = e.target.closest("[data-job]"); if (!b) return;
-  try { await post("job-action", { id: b.dataset.job, action: b.dataset.act }); if (b.dataset.act === "resume" || b.dataset.act === "retry") startPump(); await drawJobs(); } catch (err) { toast(err.message); }
+  try { await post("job-action", { id: b.dataset.job, action: b.dataset.act }); if (b.dataset.act === "cancel") toast("Batch stopped. If a website was mid-audit, it finishes that one first; results so far are kept"); if (b.dataset.act === "resume" || b.dataset.act === "retry") startPump(); await drawJobs(); } catch (err) { toast(err.message); }
 });
 
 // Keeps running batches moving while the dashboard is open (Vercel Hobby crons only run daily).
