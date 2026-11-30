@@ -2,9 +2,16 @@
   "outputDirectory": "public",
   "functions": {
     "api/sync.js": { "maxDuration": 60 },
-    "api/cron.js": { "maxDuration": 300 }
+    "api/cron.js": { "maxDuration": 300 },
+    "api/auditor.js": { "maxDuration": 300 }
   },
-  "crons": [{ "path": "/api/cron", "schedule": "0 8 * * *" }],
+  "crons": [
+    { "path": "/api/cron", "schedule": "0 8 * * *" },
+    { "path": "/api/auditor?a=cron", "schedule": "30 9 * * *" }
+  ],
+  "rewrites": [
+    { "source": "/auditor", "destination": "/auditor.html" }
+  ],
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "X-Frame-Options", "value": "DENY" },

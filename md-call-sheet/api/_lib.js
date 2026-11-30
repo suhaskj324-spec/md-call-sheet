@@ -48,6 +48,12 @@ function memCmd([op, ...a]) {
     case "HSET": { const m = h.get(a[0]) || new Map(); h.set(a[0], m); for (let i = 1; i < a.length; i += 2) m.set(a[i], String(a[i + 1])); return 1; }
     case "HDEL": { const m = h.get(a[0]); let n = 0; if (m) for (const f of a.slice(1)) if (m.delete(f)) n++; return n; }
     case "HGETALL": { const m = h.get(a[0]); return m ? [...m].flat() : []; }
+    case "HGET": { const m = h.get(a[0]); return m && m.has(a[1]) ? m.get(a[1]) : null; }
+    case "HMGET": { const m = h.get(a[0]); return a.slice(1).map(f => (m && m.has(f) ? m.get(f) : null)); }
+    case "HLEN": { const m = h.get(a[0]); return m ? m.size : 0; }
+    case "LPUSH": { const l = kv.has(a[0]) ? JSON.parse(kv.get(a[0])) : []; for (const v of a.slice(1)) l.unshift(String(v)); kv.set(a[0], JSON.stringify(l)); return l.length; }
+    case "LRANGE": { const l = kv.has(a[0]) ? JSON.parse(kv.get(a[0])) : []; const e = +a[2] < 0 ? l.length + +a[2] : +a[2]; return l.slice(+a[1], e + 1); }
+    case "LTRIM": { const l = kv.has(a[0]) ? JSON.parse(kv.get(a[0])) : []; const e = +a[2] < 0 ? l.length + +a[2] : +a[2]; kv.set(a[0], JSON.stringify(l.slice(+a[1], e + 1))); return "OK"; }
     default: throw new Error("memory store: unsupported " + op);
   }
 }

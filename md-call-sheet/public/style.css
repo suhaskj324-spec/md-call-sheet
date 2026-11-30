@@ -216,3 +216,19 @@ body.locked .app{visibility:hidden}
 .prog-list{list-style:none;padding:0}
 .prog-list li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)}
 .prog-list li b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* ---------- website leads (from the Website Auditor; additive) ---------- */
+#mode-tabs{grid-template-columns:repeat(3,1fr)}
+#mode-tabs .thumb{width:calc(33.333% - 2px)}
+.tabs[data-v="wleads"] .thumb{transform:translateX(200%)}
+.lead-status.pill-new-lead-very-poor-website{background:rgba(255,90,60,.2);color:#ffab96}
+.lead-status.pill-new-lead-poor-website{background:rgba(255,160,60,.18);color:#ffc98a}
+.wl-scores{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wl-score{font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.1);font-variant-numeric:tabular-nums}
+.wl-score.bad{background:rgba(255,90,60,.2);color:#ffab96}.wl-score.mid{background:rgba(255,196,0,.16);color:#ffd866}.wl-score.ok{background:rgba(60,207,107,.16);color:#8ff0ae}
+.wl-shot{width:100%;aspect-ratio:16/9;object-fit:cover;object-position:top;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.3)}
+.wl-problems{margin:2px 0 0;padding-left:18px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.wl-notes{width:100%;min-height:64px;resize:vertical;background:var(--well);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--ink)}
+.audit-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;background:rgba(255,120,60,.16);color:#ffb38a;text-decoration:none;align-self:flex-start}
+.audit-badge:hover{text-decoration:underline}
+#open-auditor{text-decoration:none}

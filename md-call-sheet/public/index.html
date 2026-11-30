@@ -42,6 +42,7 @@
           <span class="thumb" aria-hidden="true"></span>
           <button id="m-rest" aria-pressed="true">Restaurants</button>
           <button id="m-leads" aria-pressed="false">Business leads</button>
+          <button id="m-web" aria-pressed="false">Website leads</button>
         </div>
       </div>
       <div class="bar" id="rest-bar">
@@ -119,8 +120,37 @@
         <div id="leads-progress-body"></div>
       </details>
     </section>
+    <section id="wleads-view" aria-label="Website leads" hidden>
+      <div class="leads-filters">
+        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="wq" type="search" placeholder="Search name, city, category or county" aria-label="Search website leads"></label>
+        <div class="tabs" id="wleads-tabs" data-v="todo" role="group" aria-label="Website leads view">
+          <span class="thumb" aria-hidden="true"></span>
+          <button id="wv-todo" aria-pressed="true">To call</button>
+          <button id="wv-done" aria-pressed="false">Called</button>
+        </div>
+        <select id="wf-class" aria-label="Filter by lead type">
+          <option value="">All lead types</option>
+          <option>New Lead – Very Poor Website</option>
+          <option>New Lead – Poor Website</option>
+          <option>No Website</option>
+          <option>Needs Verification</option>
+        </select>
+        <select id="wf-county" aria-label="Filter by county"><option value="">All counties</option></select>
+        <select id="wf-sort" aria-label="Sort website leads">
+          <option value="opp">Highest opportunity</option>
+          <option value="quality">Worst website first</option>
+          <option value="new">Newest first</option>
+          <option value="name">Name A&ndash;Z</option>
+        </select>
+        <span id="wleads-count" class="leads-count"></span>
+        <a class="gbtn" href="/auditor" id="open-auditor">Open Website Auditor</a>
+      </div>
+      <div id="wleads-empty" class="stage-msg" hidden></div>
+      <div id="wleads-grid" class="leads-grid"></div>
+    </section>
   </div>
-  <p class="foot">Drag, scroll or use the arrow keys to move through the list. Hold the circle to mark a call done. Restaurant data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <button class="link-btn" id="signout">Sign out</button></p>
+  <p class="foot">Drag, scroll or use the arrow keys to move through the list. Hold the circle to mark a call done. Restaurant data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <a class="link-btn" href="/auditor">Website Auditor</a> · <button class="link-btn" id="signout">Sign out</button></p>
 </main>
 
 <div class="toast glass" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button class="gbtn primary" id="toast-undo">Undo</button></div>

@@ -20,6 +20,9 @@ let mode="restaurants";
 let leads=[], leadsDone=new Map(), leadsLoaded=false;
 let lq="", lcat="", lcounty="", lstatus="", lsort="score", lview="todo";
 const expandedLeads=new Set();
+/* website leads from the Website Auditor (additive) */
+let wleads=[], wleadsDone=new Map(), wleadsLoaded=false, auditLinks={};
+let wq="", wclass="", wcounty="", wsort="opp", wview="todo";
 const leaving=new Set();
 
 /* ---------- helpers ---------- */
@@ -70,6 +73,7 @@ function matches(it){
 
 /* ---------- render ---------- */
 function counts(){
+  if(mode==="wleads"){ $("st-todo").textContent=wleads.filter(l=>!wleadsDone.has(l.id)).length.toLocaleString(); $("st-done").textContent=wleadsDone.size.toLocaleString(); $("st-new").textContent=wleads.filter(l=>Date.now()-(l.createdAt||0)<NEW_FOR).length.toLocaleString(); return; }
   if(mode==="leads"){
     const todo=leads.filter(l=>!leadsDone.has(l.id));
     const now=Date.now();
@@ -116,6 +120,7 @@ function emptyHTML(){
 let carReset=false;
 function render(){
   if(mode==="leads"){ counts(); renderLeads(); return; }
+  if(mode==="wleads"){ counts(); renderWleads(); return; }
   counts();
   let items;
   if(view==="done") items=[...done.values()].filter(matches).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
@@ -170,6 +175,7 @@ function leadCardHTML(l,isDone){
   return `<article class="lead-card glass" data-lead="${esc(l.id)}">
     <div class="lead-top"><span class="lead-score" title="Lead score">${esc(l.score)}</span><span class="lead-status ${statusClass(l.website_status)}">${esc(l.website_status)}</span></div>
     <h3 class="lead-name">${esc(l.name)}</h3>
+    ${auditBadge("business:"+l.id)}
     <p class="lead-meta">${esc(l.category)} · ${esc(l.city)}${l.county?", "+esc(l.county):""}</p>
     ${l.google_rating?`<p class="lead-rating">★ ${esc(l.google_rating)} (${esc(l.google_reviews||0)} reviews)</p>`:""}
     ${l.phone?`<button class="c-phone" data-copy="${esc(fmtPhone(l.phone))}">${esc(fmtPhone(l.phone))}</button>`:""}
@@ -274,18 +280,22 @@ async function leadRestore(id){
 }
 function setMode(m){
   mode=m;
-  $("mode-tabs").dataset.v=m==="leads"?"leads":"restaurants";
-  pressGroup(["m-rest","m-leads"],m==="leads"?"m-leads":"m-rest");
-  $("rest-bar").hidden=m==="leads";
-  $("rest-sync").hidden=m==="leads";
-  $("rest-section").hidden=m==="leads";
+  $("mode-tabs").dataset.v=m==="leads"?"leads":m==="wleads"?"wleads":"restaurants";
+  pressGroup(["m-rest","m-leads","m-web"],m==="leads"?"m-leads":m==="wleads"?"m-web":"m-rest");
+  const rest=m==="restaurants";
+  $("rest-bar").hidden=!rest;
+  $("rest-sync").hidden=!rest;
+  $("rest-section").hidden=!rest;
   $("leads-view").hidden=m!=="leads";
-  $("count").textContent=m==="leads"?"Maryland businesses with no professional website":"Restaurants with no website listed";
+  $("wleads-view").hidden=m!=="wleads";
+  $("count").textContent=m==="leads"?"Maryland businesses with no professional website":m==="wleads"?"Maryland businesses whose websites need work (from the Website Auditor)":"Restaurants with no website listed";
   if(m==="leads") fetchLeads();
+  if(m==="wleads") fetchWleads();
   render();
 }
 $("m-rest").onclick=()=>setMode("restaurants");
 $("m-leads").onclick=()=>setMode("leads");
+$("m-web").onclick=()=>setMode("wleads");
 $("lv-todo").onclick=()=>{lview="todo";$("leads-tabs").dataset.v="todo";pressGroup(["lv-todo","lv-done"],"lv-todo");renderLeads()};
 $("lv-done").onclick=()=>{lview="done";$("leads-tabs").dataset.v="done";pressGroup(["lv-todo","lv-done"],"lv-done");renderLeads()};
 let lqt; $("lq").oninput=e=>{clearTimeout(lqt);lqt=setTimeout(()=>{lq=e.target.value.trim().toLowerCase();renderLeads()},120)};
@@ -301,6 +311,82 @@ document.addEventListener("click",e=>{
   const ex=e.target.closest("[data-lead-expand]"); if(ex){ const id=ex.dataset.leadExpand; expandedLeads.has(id)?expandedLeads.delete(id):expandedLeads.add(id); renderLeads(); return; }
   const c=e.target.closest("[data-lead-call]"); if(c){ leadCheckOff(c.dataset.leadCall); return; }
   const r=e.target.closest("[data-lead-restore]"); if(r){ leadRestore(r.dataset.leadRestore); return; }
+});
+
+/* ---------- website leads (written by the Website Auditor; check-offs in cs:wleads:done) ---------- */
+function auditBadge(key){
+  const x=auditLinks[key]; if(!x) return "";
+  return `<a class="audit-badge" href="${esc(x.report)}" title="Website Auditor: ${esc((x.problems||[]).join("; "))}">${x.quality==null?"No website":"Website "+x.quality+"/100"} · opportunity ${esc(x.opp)}</a>`;
+}
+function scoreCls(q){return q==null?"":q<45?"bad":q<65?"mid":"ok"}
+function wleadCardHTML(l,isDone){
+  const d=wleadsDone.get(l.id);
+  const links=[["Audit report",l.report],["Google",leadGoogleUrl(l)],["Map",leadMapUrl(l)]];
+  if(l.website) links.splice(1,0,["Website",l.website]);
+  return `<article class="lead-card glass" data-wlead="${esc(l.id)}">
+    <div class="lead-top"><span class="lead-score" title="Opportunity score">${esc(l.opp)}</span><span class="lead-status ${statusClass(l.classification)}">${esc(l.classification)}</span></div>
+    ${l.hasShots?`<a href="${esc(l.report)}"><img class="wl-shot" loading="lazy" src="/api/auditor?a=shot&v=d&id=${encodeURIComponent(l.bizId)}" alt="Screenshot of the ${esc(l.name)} website"></a>`:""}
+    <h3 class="lead-name">${esc(l.name)}</h3>
+    <p class="lead-meta">${esc(l.category)} · ${esc(l.city||"")}${l.county?", "+esc(l.county):""}</p>
+    <div class="wl-scores"><span class="wl-score ${scoreCls(l.quality)}">Website ${l.quality??"—"}/100${l.qualityLabel&&l.quality!=null?" · "+esc(l.qualityLabel):""}</span>${l.rating?`<span class="lead-rating">★ ${esc(l.rating)} (${esc(l.reviews||0)})</span>`:""}</div>
+    ${l.possibleDuplicate?`<p class="lead-reason">Possible duplicate of ${esc(l.possibleDuplicate)}. Check before calling.</p>`:""}
+    ${l.phone?`<button class="c-phone" data-copy="${esc(fmtPhone(l.phone))}">${esc(fmtPhone(l.phone))}</button>`:'<span class="lead-reason">No phone listed</span>'}
+    ${(l.problems||[]).length?`<ul class="wl-problems">${l.problems.slice(0,3).map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`:""}
+    <div class="c-links">${links.map(([t,u])=>`<a href="${esc(u)}" ${t==="Audit report"?"":'target="_blank" rel="noopener"'}>${esc(t)}</a>`).join("")}</div>
+    <textarea class="wl-notes" data-wnote="${esc(l.id)}" placeholder="Notes (saved for everyone)" aria-label="Notes for ${esc(l.name)}">${esc(l.notes||"")}</textarea>
+    <div class="c-foot">
+      ${isDone?`<span style="flex:1">Called ${d&&d.by?(d.by===myName()?"by you ":`by ${esc(d.by)} `):""}${d?esc(ago(d.doneAt)):""}</span><button class="gbtn" data-wlead-restore="${esc(l.id)}">Put back</button>`
+      :`<button class="gbtn primary" data-wlead-call="${esc(l.id)}">Mark called</button><span class="lead-src">Audited ${esc(ago(l.auditedAt))}</span>`}
+    </div>
+  </article>`;
+}
+function renderWleads(){
+  if(!wleadsLoaded){ $("wleads-empty").hidden=false; $("wleads-empty").innerHTML="<div><b>Loading</b></div>"; $("wleads-grid").innerHTML=""; return; }
+  let out=wleads.filter(l=>wview==="done"?wleadsDone.has(l.id):!wleadsDone.has(l.id));
+  if(wclass) out=out.filter(l=>l.classification===wclass);
+  if(wcounty) out=out.filter(l=>l.county===wcounty);
+  if(wq) out=out.filter(l=>[l.name,l.city,l.category,l.county].join(" ").toLowerCase().includes(wq));
+  if(wsort==="opp") out.sort((a,b)=>b.opp-a.opp);
+  else if(wsort==="quality") out.sort((a,b)=>(a.quality??-1)-(b.quality??-1));
+  else if(wsort==="new") out.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  else out.sort((a,b)=>a.name.localeCompare(b.name));
+  const todo=wleads.filter(l=>!wleadsDone.has(l.id)).length;
+  $("wleads-count").textContent=`${out.length.toLocaleString()} of ${todo.toLocaleString()} to call`;
+  $("wleads-empty").hidden=out.length>0;
+  if(!out.length) $("wleads-empty").innerHTML=wleads.length?`<div><b>${wview==="done"?"No calls yet":"No matches"}</b><p>${wview==="done"?"Leads you check off show up here.":"Try another search or clear a filter."}</p></div>`:`<div><b>No website leads yet</b><p>Run a batch in the <a href="/auditor#/discover">Website Auditor</a> and sync qualified businesses here.</p></div>`;
+  // don't wipe a note someone is typing when the list refreshes
+  const ae=document.activeElement;
+  if(ae&&ae.dataset&&ae.dataset.wnote) return;
+  $("wleads-grid").innerHTML=out.map(l=>wleadCardHTML(l,wleadsDone.has(l.id))).join("");
+}
+async function fetchWleads(){
+  if(!authed) return;
+  try{
+    const j=await api("/api/auditor?a=wleads");
+    wleads=j.wleads||[]; wleadsDone=new Map((j.done||[]).map(d=>[d.id,d])); auditLinks=j.links||{}; wleadsLoaded=true;
+    fillSelect($("wf-county"),[...new Set(wleads.map(l=>l.county).filter(Boolean))].sort());
+    if(mode==="wleads"||mode==="leads") render();
+  }catch(e){ if(e.code!=="auth"){ wleadsLoaded=true; if(mode==="wleads") showToast("Couldn't load the website leads. Try again.",null); } }
+}
+$("wv-todo").onclick=()=>{wview="todo";$("wleads-tabs").dataset.v="todo";pressGroup(["wv-todo","wv-done"],"wv-todo");renderWleads()};
+$("wv-done").onclick=()=>{wview="done";$("wleads-tabs").dataset.v="done";pressGroup(["wv-todo","wv-done"],"wv-done");renderWleads()};
+let wqt; $("wq").oninput=e=>{clearTimeout(wqt);wqt=setTimeout(()=>{wq=e.target.value.trim().toLowerCase();renderWleads()},120)};
+$("wf-class").onchange=e=>{wclass=e.target.value;renderWleads()};
+$("wf-county").onchange=e=>{wcounty=e.target.value;renderWleads()};
+$("wf-sort").onchange=e=>{wsort=e.target.value;renderWleads()};
+document.addEventListener("click",async e=>{
+  const c=e.target.closest("[data-wlead-call]");
+  if(c){ const id=c.dataset.wleadCall, l=wleads.find(x=>x.id===id); c.disabled=true;
+    try{ await api("/api/auditor?a=wlead-done",{method:"POST",body:JSON.stringify({id,by:myName()})}); showToast(`Called ${l?l.name:""}`,null); fetchWleads(); }
+    catch(err){ c.disabled=false; if(err.code!=="auth") showToast("Couldn't save that check-off. Try again.",null); } return; }
+  const r=e.target.closest("[data-wlead-restore]");
+  if(r){ try{ await api("/api/auditor?a=wlead-done&id="+encodeURIComponent(r.dataset.wleadRestore),{method:"DELETE"}); fetchWleads(); }catch(err){ if(err.code!=="auth") showToast("Couldn't put that back. Try again.",null); } }
+});
+document.addEventListener("focusout",async e=>{
+  const t=e.target; if(!t.dataset||!t.dataset.wnote) return;
+  const l=wleads.find(x=>x.id===t.dataset.wnote); if(!l||(l.notes||"")===t.value) return;
+  try{ await api("/api/auditor?a=wlead-note",{method:"POST",body:JSON.stringify({id:l.id,notes:t.value})}); l.notes=t.value; showToast("Note saved",null); }
+  catch(err){ if(err.code!=="auth") showToast("Couldn't save the note. Try again.",null); }
 });
 
 /* ---------- curved carousel ---------- */
@@ -492,6 +578,7 @@ async function refresh(){
     if(offline){ offline=false; if(!syncing&&!paused) $("sync-info").innerHTML=syncInfo(); }
     if(j.same) return;
     ver=j.ver;
+    if(mode==="wleads"||mode==="leads") fetchWleads();
     if(j.tiles){ tver=j.tv; tiles=new Map(Object.entries(j.tiles)); }
     done=new Map((j.done||[]).map(d=>[d.i,d]));
     const p=!!(j.prefs&&j.prefs.paused); if(p!==paused){ paused=p; applyPause(); }
@@ -512,7 +599,7 @@ function lock(){
   authed=false; clearInterval(pollT); document.body.classList.add("locked"); $("login").hidden=false;
   $("login-name").value=myName(); setTimeout(()=>($("login-name").value?$("login-pass"):$("login-name")).focus(),50);
 }
-function unlock(){ authed=true; document.body.classList.remove("locked"); $("login").hidden=true; ver=-1; tver=-1; startPolling(); fetchLeads(); }
+function unlock(){ authed=true; document.body.classList.remove("locked"); $("login").hidden=true; ver=-1; tver=-1; startPolling(); fetchLeads(); fetchWleads(); }
 $("login-form").addEventListener("submit",async e=>{
   e.preventDefault();
   const go=$("login-go"); go.disabled=true; $("login-err").textContent="";
