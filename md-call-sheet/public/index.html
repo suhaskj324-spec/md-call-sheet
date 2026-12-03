@@ -16,15 +16,30 @@
 <div class="login" id="login" hidden>
   <form class="login-card glass" id="login-form" autocomplete="on">
     <h1>Maryland Call Sheet</h1>
-    <p class="subtitle">Enter the team password to open the list.</p>
+    <p class="subtitle">Enter the team password, or the caller password you were given.</p>
     <label class="fld"><span>Your first name</span><input id="login-name" name="name" autocomplete="given-name" maxlength="40" placeholder="Shown on calls you check off"></label>
-    <label class="fld"><span>Team password</span><input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
+    <label class="fld"><span>Password</span><input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
     <p class="login-err" id="login-err" role="alert"></p>
     <button class="gbtn primary" id="login-go" type="submit">Open the list</button>
   </form>
 </div>
 
 <main class="app" id="app">
+  <div class="presence glass" id="presence" hidden>
+    <span class="pres-label"><i class="live-dot" aria-hidden="true"></i>Online now</span>
+    <div class="pres-list" id="pres-list" aria-live="polite"></div>
+    <div class="access" id="access" hidden>
+      <button class="gbtn" id="access-btn" aria-haspopup="true" aria-expanded="false">Team access</button>
+      <div class="access-pop glass" id="access-pop" hidden>
+        <h3>What callers can see</h3>
+        <p class="subtitle">People who sign in with the caller password always see Restaurants, Drafts and Notes. Switch on the rest when you're ready.</p>
+        <label class="toggle"><input type="checkbox" id="vis-business"><i aria-hidden="true"></i>Business leads</label>
+        <label class="toggle"><input type="checkbox" id="vis-website"><i aria-hidden="true"></i>Website leads</label>
+        <p class="subtitle">The Website Auditor, Sync, Import and Pause stay with you only.</p>
+      </div>
+    </div>
+  </div>
+
   <div class="stats">
     <div class="stat glass"><p>To call</p><b id="st-todo">0</b></div>
     <div class="stat glass done"><p>Called</p><b id="st-done">0</b></div>
@@ -43,6 +58,9 @@
           <button id="m-rest" aria-pressed="true">Restaurants</button>
           <button id="m-leads" aria-pressed="false">Business leads</button>
           <button id="m-web" aria-pressed="false">Website leads</button>
+          <button id="m-drafts" aria-pressed="false">Drafts</button>
+          <button id="m-notes" aria-pressed="false">Notes</button>
+          <button id="m-auditor" aria-pressed="false" hidden>Auditor ↗</button>
         </div>
       </div>
       <div class="bar" id="rest-bar">
@@ -149,8 +167,44 @@
       <div id="wleads-empty" class="stage-msg" hidden></div>
       <div id="wleads-grid" class="leads-grid"></div>
     </section>
+    <section id="drafts-view" aria-label="Drafted leads" hidden>
+      <form class="draft-form" id="draft-form" autocomplete="off">
+        <div class="df-head"><h3 id="df-title">Draft a lead by hand</h3><button type="button" class="link-btn" id="df-cancel" hidden>Cancel edit</button></div>
+        <div class="df-grid">
+          <label class="fld df-wide"><span>Business name *</span><input id="df-name" maxlength="200" required placeholder="e.g. Rockville Auto Care"></label>
+          <label class="fld"><span>Category</span><input id="df-category" maxlength="80" placeholder="e.g. Auto repair"></label>
+          <label class="fld"><span>Phone</span><input id="df-phone" maxlength="40" inputmode="tel"></label>
+          <label class="fld"><span>Email</span><input id="df-email" maxlength="120" type="email"></label>
+          <label class="fld"><span>Website</span><input id="df-website" maxlength="300" placeholder="example.com"></label>
+          <label class="fld df-wide"><span>Street address</span><input id="df-address" maxlength="200"></label>
+          <label class="fld"><span>City</span><input id="df-city" maxlength="80"></label>
+          <label class="fld"><span>County</span><select id="df-county"><option value="">Not sure</option></select></label>
+          <label class="fld df-full"><span>Notes</span><textarea id="df-notes" maxlength="4000" rows="3" placeholder="Who you spoke to, what they need, best time to call…"></textarea></label>
+        </div>
+        <div class="df-foot"><span class="subtitle">Drafts are shared with everyone signed in.</span><button class="gbtn primary" id="df-save" type="submit">Add lead</button></div>
+      </form>
+      <div class="leads-filters">
+        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="dq" type="search" placeholder="Search drafted leads" aria-label="Search drafted leads"></label>
+        <div class="tabs" id="drafts-tabs" data-v="todo" role="group" aria-label="Drafts view">
+          <span class="thumb" aria-hidden="true"></span>
+          <button id="dv-todo" aria-pressed="true">To call</button>
+          <button id="dv-done" aria-pressed="false">Called</button>
+        </div>
+        <span id="drafts-count" class="leads-count"></span>
+      </div>
+      <div id="drafts-empty" class="stage-msg" hidden></div>
+      <div id="drafts-grid" class="leads-grid"></div>
+    </section>
+    <section id="notes-view" aria-label="Team notes" hidden>
+      <form class="note-compose" id="note-form">
+        <textarea id="note-text" maxlength="4000" rows="3" placeholder="Write a note for the team…" aria-label="New note"></textarea>
+        <div class="df-foot"><span class="subtitle">Everyone signed in sees notes.</span><button class="gbtn primary" type="submit">Post note</button></div>
+      </form>
+      <div id="notes-list" class="notes-list"></div>
+    </section>
   </div>
-  <p class="foot">Drag, scroll or use the arrow keys to move through the list. Hold the circle to mark a call done. Restaurant data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <a class="link-btn" href="/auditor">Website Auditor</a> · <button class="link-btn" id="signout">Sign out</button></p>
+  <p class="foot">Drag, scroll or use the arrow keys to move through the list. Hold the circle to mark a call done. Restaurant data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <span id="foot-auditor"><a class="link-btn" href="/auditor">Website Auditor</a> · </span><button class="link-btn" id="signout">Sign out</button></p>
 </main>
 
 <div class="toast glass" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button class="gbtn primary" id="toast-undo">Undo</button></div>

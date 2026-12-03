@@ -136,31 +136,74 @@ function cookies(req) {
   }
   return out;
 }
-export function samePassword(given) {
-  const want = process.env.TEAM_PASSWORD || "";
+const sameText = (given, want) => {
   const a = crypto.createHash("sha256").update(String(given || "")).digest();
-  const b = crypto.createHash("sha256").update(want).digest();
-  return want.length > 0 && crypto.timingSafeEqual(a, b);
+  const b = crypto.createHash("sha256").update(String(want || "")).digest();
+  return String(want || "").length > 0 && crypto.timingSafeEqual(a, b);
+};
+export function samePassword(given) {
+  return sameText(given, process.env.TEAM_PASSWORD);
+}
+
+/* Roles. "owner" signs in with TEAM_PASSWORD and sees everything (the original session token,
+   so existing sign-ins keep working). "caller" signs in with CALLER_PASSWORD and gets the limited
+   view. Changing either password signs out everyone who used it. */
+function callerToken() {
+  const p = process.env.CALLER_PASSWORD;
+  if (!p) return null;
+  const key = crypto.createHash("sha256").update("cs-caller-v1:" + p + ":" + (process.env.SESSION_SECRET || "")).digest();
+  return crypto.createHmac("sha256", key).update("caller").digest("hex");
+}
+const sameToken = (got, want) => !!want && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+export function passwordRole(given) {
+  if (samePassword(given)) return "owner";
+  if (sameText(given, process.env.CALLER_PASSWORD)) return "caller";
+  return null;
+}
+export function roleOf(req) {
+  if (!secretKey()) return null;
+  const got = cookies(req).cs_auth || "";
+  if (sameToken(got, sessionToken())) return "owner";
+  if (sameToken(got, callerToken())) return "caller";
+  return null;
 }
 export function isSignedIn(req) {
-  if (!secretKey()) return false;
-  const got = cookies(req).cs_auth || "";
-  const want = sessionToken();
-  return got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+  return !!roleOf(req);
 }
-export function setSession(res, on) {
+export function setSession(res, on, role = "owner") {
   const secure = process.env.CS_INSECURE_COOKIE === "1" ? "" : " Secure;";
+  const token = role === "caller" ? callerToken() : sessionToken();
   res.setHeader("Set-Cookie", on
-    ? `cs_auth=${sessionToken()}; Path=/; HttpOnly;${secure} SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
+    ? `cs_auth=${token}; Path=/; HttpOnly;${secure} SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
     : `cs_auth=; Path=/; HttpOnly;${secure} SameSite=Lax; Max-Age=0`);
 }
 
+// Which tabs callers can see. The owner switches Business leads / Website leads on for them.
+export const TEAM_KEY = "cs:team";
+export async function teamSettings() {
+  const [raw] = await redis(["GET", TEAM_KEY]);
+  let t = {}; try { t = raw ? JSON.parse(raw) : {}; } catch {}
+  return { showBusiness: !!t.showBusiness, showWebsite: !!t.showWebsite };
+}
+// Server-side check for a tab: owners always pass; callers only when the owner has shown it.
+export async function tabAllowed(req, res, tab) {
+  if (req.role === "owner") return true;
+  const t = await teamSettings();
+  const ok = tab === "business" ? t.showBusiness : tab === "website" ? t.showWebsite : false;
+  if (!ok) res.status(403).json({ error: "This tab isn't shared with you yet.", code: "forbidden" });
+  return ok;
+}
+
 // Common checks for every data route. Returns false (and answers) when the request can't go on.
-export function guard(req, res, { methods }) {
+// roles: who may use the route at all (default: the owner only).
+export function guard(req, res, { methods, roles = ["owner"] }) {
   res.setHeader("Cache-Control", "no-store");
   if (!methods.includes(req.method)) { res.status(405).json({ error: "Not allowed", code: "method" }); return false; }
   if (!process.env.TEAM_PASSWORD) { res.status(500).json({ error: "The team password isn't set up yet. Add TEAM_PASSWORD in the Vercel project's settings.", code: "setup" }); return false; }
-  if (!isSignedIn(req)) { res.status(401).json({ error: "Sign in", code: "auth" }); return false; }
+  const role = roleOf(req);
+  if (!role) { res.status(401).json({ error: "Sign in", code: "auth" }); return false; }
+  req.role = role;
+  if (!roles.includes(role)) { res.status(403).json({ error: "Only the account owner can do that.", code: "forbidden" }); return false; }
   if (!storageReady()) {
     const found = storageSettingNames();
     res.status(500).json({ code: "setup", error: found.length

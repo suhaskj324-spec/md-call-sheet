@@ -73,6 +73,8 @@ function matches(it){
 
 /* ---------- render ---------- */
 function counts(){
+  if(mode==="notes") return;
+  if(mode==="drafts"){ $("st-todo").textContent=drafts.filter(d=>!d.called).length.toLocaleString(); $("st-done").textContent=drafts.filter(d=>d.called).length.toLocaleString(); $("st-new").textContent=drafts.filter(d=>Date.now()-(d.createdAt||0)<NEW_FOR).length.toLocaleString(); return; }
   if(mode==="wleads"){ $("st-todo").textContent=wleads.filter(l=>!wleadsDone.has(l.id)).length.toLocaleString(); $("st-done").textContent=wleadsDone.size.toLocaleString(); $("st-new").textContent=wleads.filter(l=>Date.now()-(l.createdAt||0)<NEW_FOR).length.toLocaleString(); return; }
   if(mode==="leads"){
     const todo=leads.filter(l=>!leadsDone.has(l.id));
@@ -121,6 +123,8 @@ let carReset=false;
 function render(){
   if(mode==="leads"){ counts(); renderLeads(); return; }
   if(mode==="wleads"){ counts(); renderWleads(); return; }
+  if(mode==="drafts"){ counts(); renderDrafts(); return; }
+  if(mode==="notes"){ renderNotes(); return; }
   counts();
   let items;
   if(view==="done") items=[...done.values()].filter(matches).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
@@ -266,7 +270,7 @@ async function fetchLeads(){
     leads=j.leads||[]; leadsDone=new Map((j.done||[]).map(d=>[d.id,d])); leadsLoaded=true;
     buildLeadFilters(); renderProgress();
     if(mode==="leads") render();
-  }catch(e){ if(e.code!=="auth") showToast("Couldn't load the business leads. Try again.",null); }
+  }catch(e){ if(e.code!=="auth"&&e.code!=="forbidden") showToast("Couldn't load the business leads. Try again.",null); }
 }
 async function leadCheckOff(id){
   const l=leads.find(x=>x.id===id); if(!l) return;
@@ -279,18 +283,24 @@ async function leadRestore(id){
   catch(err){ if(err.code!=="auth") showToast("Couldn't put that back. Try again.",null); }
 }
 function setMode(m){
+  if(typeof canSee==="function"&&!canSee(m)) m="restaurants";
   mode=m;
-  $("mode-tabs").dataset.v=m==="leads"?"leads":m==="wleads"?"wleads":"restaurants";
-  pressGroup(["m-rest","m-leads","m-web"],m==="leads"?"m-leads":m==="wleads"?"m-web":"m-rest");
+  $("mode-tabs").dataset.v=m;
+  pressGroup(["m-rest","m-leads","m-web","m-drafts","m-notes","m-auditor"],{leads:"m-leads",wleads:"m-web",drafts:"m-drafts",notes:"m-notes"}[m]||"m-rest");
   const rest=m==="restaurants";
   $("rest-bar").hidden=!rest;
   $("rest-sync").hidden=!rest;
   $("rest-section").hidden=!rest;
   $("leads-view").hidden=m!=="leads";
   $("wleads-view").hidden=m!=="wleads";
-  $("count").textContent=m==="leads"?"Maryland businesses with no professional website":m==="wleads"?"Maryland businesses whose websites need work (from the Website Auditor)":"Restaurants with no website listed";
+  $("drafts-view").hidden=m!=="drafts";
+  $("notes-view").hidden=m!=="notes";
+  $("count").textContent={leads:"Maryland businesses with no professional website",wleads:"Maryland businesses whose websites need work (from the Website Auditor)",drafts:"Leads the team added by hand",notes:"Shared notes for everyone on the team"}[m]||"Restaurants with no website listed";
   if(m==="leads") fetchLeads();
   if(m==="wleads") fetchWleads();
+  if(m==="drafts"||m==="notes") fetchTeam();
+  if(typeof positionThumb==="function") requestAnimationFrame(positionThumb);
+  if(typeof heartbeat==="function"&&authed) heartbeat();
   render();
 }
 $("m-rest").onclick=()=>setMode("restaurants");
@@ -366,7 +376,7 @@ async function fetchWleads(){
     wleads=j.wleads||[]; wleadsDone=new Map((j.done||[]).map(d=>[d.id,d])); auditLinks=j.links||{}; wleadsLoaded=true;
     fillSelect($("wf-county"),[...new Set(wleads.map(l=>l.county).filter(Boolean))].sort());
     if(mode==="wleads"||mode==="leads") render();
-  }catch(e){ if(e.code!=="auth"){ wleadsLoaded=true; if(mode==="wleads") showToast("Couldn't load the website leads. Try again.",null); } }
+  }catch(e){ if(e.code!=="auth"&&e.code!=="forbidden"){ wleadsLoaded=true; if(mode==="wleads") showToast("Couldn't load the website leads. Try again.",null); } }
 }
 $("wv-todo").onclick=()=>{wview="todo";$("wleads-tabs").dataset.v="todo";pressGroup(["wv-todo","wv-done"],"wv-todo");renderWleads()};
 $("wv-done").onclick=()=>{wview="done";$("wleads-tabs").dataset.v="done";pressGroup(["wv-todo","wv-done"],"wv-done");renderWleads()};
@@ -388,6 +398,192 @@ document.addEventListener("focusout",async e=>{
   try{ await api("/api/auditor?a=wlead-note",{method:"POST",body:JSON.stringify({id:l.id,notes:t.value})}); l.notes=t.value; showToast("Note saved",null); }
   catch(err){ if(err.code!=="auth") showToast("Couldn't save the note. Try again.",null); }
 });
+
+/* ---------- team: roles, who's online, drafted leads, shared notes ---------- */
+let role="owner", team={showBusiness:false,showWebsite:false}, drafts=[], notes=[], presence=[], teamLoaded=false;
+let dq="", dview="todo", editingDraft=null, editingNote=null, teamSig="";
+const SID=(()=>{let s=ls.get("cs.sid");if(!s||!/^[a-z0-9]{8,40}$/i.test(s)){s=(Math.random().toString(36).slice(2)+Date.now().toString(36)).slice(0,20);ls.set("cs.sid",s);}return s})();
+const COUNTIES=["Allegany County","Anne Arundel County","Baltimore City","Baltimore County","Calvert County","Caroline County","Carroll County","Cecil County","Charles County","Dorchester County","Frederick County","Garrett County","Harford County","Howard County","Kent County","Montgomery County","Prince George's County","Queen Anne's County","St. Mary's County","Somerset County","Talbot County","Washington County","Wicomico County","Worcester County"];
+$("df-county").insertAdjacentHTML("beforeend",COUNTIES.map(c=>`<option>${esc(c)}</option>`).join(""));
+const TAB_LABEL={restaurants:"Restaurants",leads:"Business leads",wleads:"Website leads",drafts:"Drafts",notes:"Notes",auditor:"Website Auditor"};
+const canSee=m=>role==="owner"||m==="restaurants"||m==="drafts"||m==="notes"||(m==="leads"&&team.showBusiness)||(m==="wleads"&&team.showWebsite);
+
+// Avatar colours come from the name, so each person keeps the same look everywhere.
+function hue(s){let h=0;for(const c of String(s||"?"))h=(h*31+c.charCodeAt(0))>>>0;return h%360}
+function initials(n){const p=String(n||"?").trim().split(/\s+/).filter(Boolean);return ((p[0]||"?")[0]+(p.length>1?p[p.length-1][0]:(p[0]||"")[1]||"")).toUpperCase()}
+function avatar(name,cls="av"){const h=hue(name);return `<span class="${cls}" style="--h1:${h};--h2:${(h+55)%360}" aria-hidden="true">${esc(initials(name))}</span>`}
+
+function positionThumb(){
+  const tabs=$("mode-tabs"), btn=tabs.querySelector('button[aria-pressed="true"]'), th=tabs.querySelector(".thumb");
+  if(!btn||btn.hidden){th.style.opacity=0;return}
+  th.style.opacity=1; th.style.width=btn.offsetWidth+"px"; th.style.transform=`translateX(${btn.offsetLeft-3}px)`;
+}
+addEventListener("resize",()=>positionThumb());
+
+function applyRole(){
+  $("m-leads").hidden=!canSee("leads");
+  $("m-web").hidden=!canSee("wleads");
+  $("m-auditor").hidden=role!=="owner";
+  for(const id of ["sync","pause","import-btn"]) $(id).hidden=role!=="owner";
+  $("access").hidden=role!=="owner";
+  $("foot-auditor").hidden=role!=="owner"; $("open-auditor").hidden=role!=="owner";
+  $("vis-business").checked=team.showBusiness; $("vis-website").checked=team.showWebsite;
+  document.body.dataset.role=role;
+  if(!canSee(mode)) setMode("restaurants"); else positionThumb();
+}
+let roleApplied=false;
+function setRole(r,t){ const changed=!roleApplied||r!==role||(t&&(t.showBusiness!==team.showBusiness||t.showWebsite!==team.showWebsite)); if(r) role=r; if(t) team=t; if(changed){ roleApplied=true; applyRole(); } }
+
+/* who's online */
+function renderPresence(){
+  const box=$("presence"); box.hidden=!authed;
+  if(!authed) return;
+  const me=SID;
+  // One chip per person: the same name on a phone and a laptop shows once (your own session wins, then the latest).
+  const byName=new Map();
+  for(const p of presence.slice().sort((x,y)=>(x.sid===me?1:0)-(y.sid===me?1:0)||x.at-y.at)) byName.set(p.name.trim().toLowerCase(),p);
+  const list=[...byName.values()].sort((a,b)=>(a.sid===me?-1:b.sid===me?1:0)||a.name.localeCompare(b.name));
+  $("pres-list").innerHTML=list.map(p=>`<span class="pchip${p.sid===me?" me":""}" title="${esc(p.name)}${p.role==="owner"?" (owner)":""} is on ${esc(TAB_LABEL[p.tab]||p.tab)}">
+    <span class="av-wrap">${avatar(p.name)}<i class="pulse" aria-hidden="true"></i></span>
+    <span class="pmeta"><b>${esc(p.name)}${p.sid===me?' <em>you</em>':""}</b><small>${p.role==="owner"?'<span class="crown">Owner</span> · ':""}${esc(TAB_LABEL[p.tab]||"")}</small></span>
+  </span>`).join("")||'<span class="subtitle">Just you</span>';
+}
+let hbT=null;
+async function heartbeat(leaving){
+  if(!authed) return;
+  try{
+    const j=await api("/api/team?a=presence",{method:"POST",body:JSON.stringify({sid:SID,name:myName()||"Teammate",tab:mode,leaving:!!leaving}),keepalive:!!leaving});
+    presence=j.presence||[]; renderPresence();
+  }catch{}
+}
+function startHeartbeat(){ clearInterval(hbT); heartbeat(); hbT=setInterval(()=>{ if(document.visibilityState==="visible") heartbeat(); },15000); }
+addEventListener("pagehide",()=>{ if(authed) heartbeat(true); });
+
+async function fetchTeam(){
+  if(!authed) return;
+  try{
+    const j=await api("/api/team?a=state");
+    setRole(j.role,j.team);
+    // Only redraw when something changed, so a click never lands on a list that is being replaced.
+    const sig=JSON.stringify([j.drafts,j.notes]), changed=sig!==teamSig||!teamLoaded; teamSig=sig;
+    drafts=j.drafts||[]; notes=j.notes||[]; presence=j.presence||presence; teamLoaded=true;
+    renderPresence();
+    if(changed&&(mode==="drafts"||mode==="notes")) render();
+  }catch(e){}
+}
+
+/* owner: what callers can see */
+$("access-btn").onclick=e=>{ e.stopPropagation(); const p=$("access-pop"); p.hidden=!p.hidden; $("access-btn").setAttribute("aria-expanded",String(!p.hidden)); };
+document.addEventListener("pointerdown",e=>{ const p=$("access-pop"); if(!p.hidden&&!$("access").contains(e.target)){ p.hidden=true; $("access-btn").setAttribute("aria-expanded","false"); } });
+async function saveVisibility(){
+  const want={showBusiness:$("vis-business").checked,showWebsite:$("vis-website").checked};
+  try{ const j=await api("/api/team?a=visibility",{method:"POST",body:JSON.stringify(want)}); team=j.team; applyRole(); showToast(`Callers can ${team.showBusiness||team.showWebsite?"now see "+[team.showBusiness&&"Business leads",team.showWebsite&&"Website leads"].filter(Boolean).join(" and "):"see Restaurants, Drafts and Notes only"}`,null); }
+  catch(err){ $("vis-business").checked=team.showBusiness; $("vis-website").checked=team.showWebsite; showToast(err.message,null); }
+}
+$("vis-business").onchange=saveVisibility; $("vis-website").onchange=saveVisibility;
+
+/* drafted leads */
+const DF=["name","category","phone","email","website","address","city","county","notes"];
+function draftCardHTML(d){
+  const mine=d.bySid===SID, canDel=role==="owner"||mine, done=!!d.called;
+  const links=[["Google",leadGoogleUrl(d)],["Map",leadMapUrl(d)]]; if(d.website) links.unshift(["Website",d.website]);
+  return `<article class="lead-card glass draft-card" data-draft="${esc(d.id)}">
+    <div class="lead-top"><span class="drafted-by">${avatar(d.by,"av sm")}<span>Drafted by ${esc(d.by)}${mine?" (you)":""} · ${esc(ago(d.createdAt))}</span></span></div>
+    <h3 class="lead-name">${esc(d.name)}</h3>
+    <p class="lead-meta">${esc([d.category,d.city,d.county].filter(Boolean).join(" · ")||"No details yet")}</p>
+    ${d.phone?`<button class="c-phone" data-copy="${esc(fmtPhone(d.phone))}">${esc(fmtPhone(d.phone))}</button>`:'<span class="lead-reason">No phone yet</span>'}
+    ${d.email?`<p class="lead-meta">${esc(d.email)}</p>`:""}
+    ${d.address?`<p class="lead-meta">${esc(d.address)}</p>`:""}
+    ${d.notes?`<p class="draft-notes">${esc(d.notes)}</p>`:""}
+    <div class="c-links">${links.map(([t,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join("")}</div>
+    <div class="c-foot">
+      ${done?`<span style="flex:1">Called${d.called.by?" by "+(d.called.by===myName()?"you":esc(d.called.by)):""} ${esc(ago(d.called.at))}</span><button class="gbtn" data-dcall="${esc(d.id)}" data-v="0">Put back</button>`
+      :`<button class="gbtn primary" data-dcall="${esc(d.id)}" data-v="1">Mark called</button>`}
+      <button class="link-btn" data-dedit="${esc(d.id)}">Edit</button>${canDel?`<button class="link-btn danger" data-ddel="${esc(d.id)}">Delete</button>`:""}
+    </div>
+  </article>`;
+}
+function renderDrafts(){
+  const ae=document.activeElement; if(ae&&ae.closest&&ae.closest("#draft-form")&&teamLoaded&&$("drafts-grid").childElementCount){ /* keep the form intact while typing */ }
+  if(!teamLoaded){ $("drafts-empty").hidden=false; $("drafts-empty").innerHTML="<div><b>Loading</b></div>"; return; }
+  let out=drafts.filter(d=>dview==="done"?!!d.called:!d.called);
+  if(dq) out=out.filter(d=>[d.name,d.category,d.city,d.county,d.notes,d.by].join(" ").toLowerCase().includes(dq));
+  const todo=drafts.filter(d=>!d.called).length;
+  $("drafts-count").textContent=`${out.length} of ${todo} to call`;
+  $("drafts-empty").hidden=out.length>0;
+  if(!out.length) $("drafts-empty").innerHTML=drafts.length?`<div><b>${dview==="done"?"No calls yet":"No matches"}</b></div>`:`<div><b>No drafted leads yet</b><p>Add a business you found yourself with the form above.</p></div>`;
+  $("drafts-grid").innerHTML=out.map(draftCardHTML).join("");
+}
+function fillDraftForm(d){
+  editingDraft=d?d.id:null;
+  for(const k of DF) $("df-"+k).value=d?(d[k]||""):"";
+  $("df-title").textContent=d?`Editing ${d.name}`:"Draft a lead by hand";
+  $("df-save").textContent=d?"Save changes":"Add lead";
+  $("df-cancel").hidden=!d;
+  if(d){ $("draft-form").scrollIntoView({behavior:"smooth",block:"start"}); setTimeout(()=>$("df-name").focus(),300); }
+}
+$("df-cancel").onclick=()=>fillDraftForm(null);
+$("draft-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const b={sid:SID,by:myName()||"Teammate"}; for(const k of DF) b[k]=$("df-"+k).value;
+  if(editingDraft) b.id=editingDraft;
+  const btn=$("df-save"); btn.disabled=true;
+  try{ await api("/api/team?a=draft",{method:"POST",body:JSON.stringify(b)}); showToast(editingDraft?"Draft updated":`Added ${b.name}`,null); fillDraftForm(null); await fetchTeam(); }
+  catch(err){ showToast(err.message,null); }
+  btn.disabled=false;
+});
+$("dv-todo").onclick=()=>{dview="todo";$("drafts-tabs").dataset.v="todo";pressGroup(["dv-todo","dv-done"],"dv-todo");renderDrafts()};
+$("dv-done").onclick=()=>{dview="done";$("drafts-tabs").dataset.v="done";pressGroup(["dv-todo","dv-done"],"dv-done");renderDrafts()};
+let dqt; $("dq").oninput=e=>{clearTimeout(dqt);dqt=setTimeout(()=>{dq=e.target.value.trim().toLowerCase();renderDrafts()},120)};
+
+/* shared notes */
+function noteHTML(n){
+  const mine=n.bySid===SID, can=role==="owner"||mine;
+  if(editingNote===n.id) return `<article class="note glass editing" data-note="${esc(n.id)}">
+    <textarea class="note-edit" maxlength="4000" rows="4" aria-label="Edit note">${esc(n.text)}</textarea>
+    <div class="df-foot"><button class="link-btn" data-ncancel="1">Cancel</button><button class="gbtn primary" data-nsave="${esc(n.id)}">Save</button></div></article>`;
+  return `<article class="note glass${n.pinned?" pinned":""}" data-note="${esc(n.id)}">
+    <header class="note-head">${avatar(n.by)}<div><b>${esc(n.by)}${mine?' <em>you</em>':""}</b><small>${n.role==="owner"?'<span class="crown">Owner</span> · ':""}${esc(ago(n.at))}${n.editedAt?" · edited":""}</small></div>${n.pinned?'<span class="pin-tag">Pinned</span>':""}</header>
+    <p class="note-text">${esc(n.text)}</p>
+    ${can||role==="owner"?`<div class="note-actions">${role==="owner"?`<button class="link-btn" data-npin="${esc(n.id)}" data-v="${n.pinned?0:1}">${n.pinned?"Unpin":"Pin"}</button>`:""}${can?`<button class="link-btn" data-nedit="${esc(n.id)}">Edit</button><button class="link-btn danger" data-ndel="${esc(n.id)}">Delete</button>`:""}</div>`:""}
+  </article>`;
+}
+function renderNotes(){
+  if(editingNote&&document.activeElement&&document.activeElement.classList.contains("note-edit")) return;
+  $("notes-list").innerHTML=!teamLoaded?'<div class="stage-msg"><div><b>Loading</b></div></div>':notes.length?notes.map(noteHTML).join(""):'<div class="stage-msg"><div><b>No notes yet</b><p>Post the first one above. Everyone signed in will see it.</p></div></div>';
+}
+$("note-form").addEventListener("submit",async e=>{
+  e.preventDefault(); const t=$("note-text").value.trim(); if(!t) return;
+  try{ await api("/api/team?a=note",{method:"POST",body:JSON.stringify({sid:SID,by:myName()||"Teammate",text:t})}); $("note-text").value=""; await fetchTeam(); }
+  catch(err){ showToast(err.message,null); }
+});
+
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("[data-dcall],[data-dedit],[data-ddel],[data-nedit],[data-ndel],[data-npin],[data-nsave],[data-ncancel],#m-drafts,#m-notes,#m-auditor");
+  if(!t) return;
+  const post=(a,b)=>api("/api/team?a="+a,{method:"POST",body:JSON.stringify({sid:SID,by:myName()||"Teammate",...b})});
+  try{
+    if(t.id==="m-drafts") return setMode("drafts");
+    if(t.id==="m-notes") return setMode("notes");
+    if(t.id==="m-auditor") { location.href="/auditor"; return; }
+    if(t.dataset.dcall){ t.disabled=true; await post("draft-call",{id:t.dataset.dcall,called:t.dataset.v==="1"}); if(t.dataset.v==="1") showToast("Marked as called",null); }
+    else if(t.dataset.dedit){ const d=drafts.find(x=>x.id===t.dataset.dedit); if(d) fillDraftForm(d); return; }
+    else if(t.dataset.ddel){ const d=drafts.find(x=>x.id===t.dataset.ddel); if(!d||!confirmInline(t)) return; await post("draft-delete",{id:d.id}); showToast(`Deleted ${d.name}`,null); }
+    else if(t.dataset.nedit){ editingNote=t.dataset.nedit; renderNotes(); const ta=document.querySelector(".note-edit"); if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);} return; }
+    else if(t.dataset.ncancel){ editingNote=null; renderNotes(); return; }
+    else if(t.dataset.nsave){ const ta=t.closest(".note").querySelector(".note-edit"); await post("note",{id:t.dataset.nsave,text:ta.value}); editingNote=null; }
+    else if(t.dataset.ndel){ if(!confirmInline(t)) return; await post("note-delete",{id:t.dataset.ndel}); }
+    else if(t.dataset.npin){ await post("note-pin",{id:t.dataset.npin,pinned:t.dataset.v==="1"}); }
+    await fetchTeam();
+  }catch(err){ t.disabled=false; showToast(err.message,null); }
+});
+// Two-step delete without a browser dialog: first click arms, second click confirms.
+function confirmInline(btn){
+  if(btn.dataset.armed==="1") return true;
+  btn.dataset.armed="1"; const o=btn.textContent; btn.textContent="Tap again to delete";
+  setTimeout(()=>{ if(btn.isConnected){ btn.dataset.armed=""; btn.textContent=o; } },3000);
+  return false;
+}
 
 /* ---------- curved carousel ---------- */
 const Car=(()=>{
@@ -576,8 +772,10 @@ async function refresh(){
   try{
     const j=await api(`/api/state?v=${ver}&tv=${tver}`);
     if(offline){ offline=false; if(!syncing&&!paused) $("sync-info").innerHTML=syncInfo(); }
+    if(j.role) setRole(j.role,j.team);
     if(j.same) return;
     ver=j.ver;
+    fetchTeam();
     if(mode==="wleads"||mode==="leads") fetchWleads();
     if(j.tiles){ tver=j.tv; tiles=new Map(Object.entries(j.tiles)); }
     done=new Map((j.done||[]).map(d=>[d.i,d]));
@@ -599,18 +797,19 @@ function lock(){
   authed=false; clearInterval(pollT); document.body.classList.add("locked"); $("login").hidden=false;
   $("login-name").value=myName(); setTimeout(()=>($("login-name").value?$("login-pass"):$("login-name")).focus(),50);
 }
-function unlock(){ authed=true; document.body.classList.remove("locked"); $("login").hidden=true; ver=-1; tver=-1; startPolling(); fetchLeads(); fetchWleads(); }
+function unlock(){ authed=true; document.body.classList.remove("locked"); $("login").hidden=true; ver=-1; tver=-1; startPolling(); fetchLeads(); fetchWleads(); fetchTeam(); startHeartbeat(); renderPresence(); }
 $("login-form").addEventListener("submit",async e=>{
   e.preventDefault();
   const go=$("login-go"); go.disabled=true; $("login-err").textContent="";
   try{
     ls.set("cs.name",$("login-name").value.trim());
-    await api("/api/login",{method:"POST",body:JSON.stringify({password:$("login-pass").value})});
+    const lr=await api("/api/login",{method:"POST",body:JSON.stringify({password:$("login-pass").value})});
+    if(lr.role) role=lr.role;
     $("login-pass").value=""; unlock();
   }catch(err){ $("login-err").textContent=err.message; }
   go.disabled=false;
 });
-$("signout").onclick=async()=>{ try{ await api("/api/logout",{method:"POST",body:"{}"}); }catch{} tiles=new Map(); done=new Map(); ready=false; render(); lock(); };
+$("signout").onclick=async()=>{ try{ await heartbeat(true); clearInterval(hbT); }catch{} try{ await api("/api/logout",{method:"POST",body:"{}"}); }catch{} tiles=new Map(); done=new Map(); ready=false; render(); lock(); };
 
 /* ---------- check off / undo ---------- */
 function findItem(id){for(const t of tiles.values())for(const it of (t.items||[]))if(it.i===id)return it;for(const d of done.values())if(d.i===id)return d;return null}

@@ -1,4 +1,4 @@
-import { redis, samePassword, setSession, storageReady, body } from "./_lib.js";
+import { redis, passwordRole, setSession, storageReady, body } from "./_lib.js";
 
 // POST {password} -> sets the session cookie. Slows down repeated wrong guesses.
 export default async function handler(req, res) {
@@ -11,8 +11,9 @@ export default async function handler(req, res) {
     const [tries] = await redis(["INCR", key], ["EXPIRE", key, "900"]);
     if (tries > 15) return res.status(429).json({ error: "Too many tries. Wait 15 minutes and try again.", code: "slow" });
   }
-  if (!samePassword(body(req).password)) return res.status(401).json({ error: "That password isn't right.", code: "wrong" });
+  const role = passwordRole(body(req).password);
+  if (!role) return res.status(401).json({ error: "That password isn't right.", code: "wrong" });
   if (storageReady()) await redis(["DEL", key]);
-  setSession(res, true);
-  res.status(200).json({ ok: true });
+  setSession(res, true, role);
+  res.status(200).json({ ok: true, role });
 }

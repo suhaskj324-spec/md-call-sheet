@@ -1,11 +1,12 @@
-import { guard, redis } from "./_lib.js";
+import { guard, redis, tabAllowed } from "./_lib.js";
 import leads from "../data/leads.js";
 
 // GET — the static business-lead list plus check-offs from Redis.
 // No seeding, no writes to any restaurant key. Check-offs live in
 // the "cs:leads:done" hash only.
 export default async function handler(req, res) {
-  if (!guard(req, res, { methods: ["GET"] })) return;
+  if (!guard(req, res, { methods: ["GET"], roles: ["owner", "caller"] })) return;
+  if (!(await tabAllowed(req, res, "business"))) return;
   try {
     const [doneFlat] = await redis(["HGETALL", "cs:leads:done"]);
     const done = [];

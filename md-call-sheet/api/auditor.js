@@ -1,6 +1,6 @@
 // Website Auditor API — one route (?a=<action>) so the project stays within Vercel Hobby's
 // function limit. Same team-password session as the Call Sheet; no secrets ever reach the page.
-import { guard, body, redis, storageReady } from "./_lib.js";
+import { guard, body, redis, storageReady, tabAllowed } from "./_lib.js";
 import { AK, hgetJSON, hsetJSON, hgetAllJSON, getJSON, readList, getSettings, saveSettings, pushList } from "../lib/auditor/store.js";
 import { createJob, setJobState, step, stopAll } from "../lib/auditor/jobs.js";
 import { syncMany } from "../lib/auditor/sync.js";
@@ -20,7 +20,9 @@ export default async function handler(req, res) {
   const a = String(req.query?.a || "");
   if (a === "cron") return cron(req, res);
   const methods = { "wlead-done": ["POST", "DELETE"] }[a] || (POST_ACTIONS.has(a) ? ["POST"] : ["GET"]);
-  if (!guard(req, res, { methods })) return;
+  const callerOk = ["wleads", "wlead-done", "wlead-note", "shot"].includes(a);
+  if (!guard(req, res, { methods, roles: callerOk ? ["owner", "caller"] : ["owner"] })) return;
+  if (callerOk && !(await tabAllowed(req, res, "website"))) return;
   try {
     const fn = ACTIONS[a];
     if (!fn) return bad(res, "Unknown action", 404);

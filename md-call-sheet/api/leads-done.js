@@ -1,4 +1,4 @@
-import { guard, redis, body } from "./_lib.js";
+import { guard, redis, body, tabAllowed } from "./_lib.js";
 import leads from "../data/leads.js";
 
 // POST {id, by} marks a business lead as called. DELETE ?id= puts it back.
@@ -6,7 +6,8 @@ import leads from "../data/leads.js";
 const LEAD_ID = /^lead-\d{3}$/;
 
 export default async function handler(req, res) {
-  if (!guard(req, res, { methods: ["POST", "DELETE"] })) return;
+  if (!guard(req, res, { methods: ["POST", "DELETE"], roles: ["owner", "caller"] })) return;
+  if (!(await tabAllowed(req, res, "business"))) return;
   try {
     if (req.method === "POST") {
       const b = body(req);
