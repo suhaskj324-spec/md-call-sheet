@@ -26,7 +26,7 @@
 
 <main class="app" id="app">
   <div class="presence glass" id="presence" hidden>
-    <span class="pres-label"><i class="live-dot" aria-hidden="true"></i>Online now</span>
+    <span class="pres-label"><i class="live-dot" aria-hidden="true"></i><span class="pl-text">Online now</span></span>
     <div class="pres-list" id="pres-list" aria-live="polite"></div>
     <div class="access" id="access" hidden>
       <button class="gbtn" id="access-btn" aria-haspopup="true" aria-expanded="false">Team access</button>
@@ -43,8 +43,9 @@
   <div class="stats">
     <div class="stat glass"><p>To call</p><b id="st-todo">0</b></div>
     <div class="stat glass done"><p>Called</p><b id="st-done">0</b></div>
-    <div class="stat glass new"><p>New this week</p><b id="st-new">0</b></div>
+    <div class="stat glass new"><p>New<span class="long"> this week</span></p><b id="st-new">0</b></div>
   </div>
+  <p class="stats-cap" id="stats-cap" aria-live="polite">Counts for Restaurants</p>
 
   <div class="window glass">
     <header>
@@ -63,35 +64,43 @@
           <button id="m-auditor" aria-pressed="false" hidden>Auditor ↗</button>
         </div>
       </div>
-      <div class="bar" id="rest-bar">
-        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="q" type="search" placeholder="Search name, town or cuisine" aria-label="Search restaurants"></label>
-        <div class="tabs" id="tabs" data-v="todo" role="group" aria-label="View">
-          <span class="thumb" aria-hidden="true"></span>
-          <button id="v-todo" aria-pressed="true">To call</button>
-          <button id="v-done" aria-pressed="false">Called</button>
-        </div>
-        <div class="menu" id="sortmenu">
-          <button class="menu-btn" id="sort-btn" aria-haspopup="menu" aria-expanded="false"><span id="sort-label">Nearest first</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-          <ul class="menu-list glass" id="sort-list" role="menu" aria-label="Sort">
-            <span class="menu-hl" id="menu-hl" aria-hidden="true"></span>
-            <li><button role="menuitemradio" data-sort="near" aria-checked="true"><span>Nearest first<small>Closest to Rockville</small></span><svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>
-            <li><button role="menuitemradio" data-sort="town" aria-checked="false"><span>By town<small>Grouped A to Z</small></span><svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>
-            <li><button role="menuitemradio" data-sort="new" aria-checked="false"><span>Newest first<small>Recently added to the map</small></span><svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>
-          </ul>
-        </div>
-        <label class="toggle"><input type="checkbox" id="f-phone"><i aria-hidden="true"></i>Has phone</label>
-      </div>
-      <div class="sync" id="rest-sync">
-        <button class="gbtn primary" id="sync" data-state="idle"><span id="sync-label">Sync now</span></button>
-        <button class="gbtn" id="pause" aria-pressed="false">Pause sync</button>
-        <button class="gbtn" id="import-btn">Import file</button>
-        <input type="file" id="import-file" accept=".json,.geojson,.osm,.xml,application/json" hidden>
-        <span id="sync-info">Not synced yet</span>
-      </div>
     </header>
     <section id="rest-section" aria-label="Restaurants">
+      <div class="toolbar" id="rest-bar">
+        <div class="tool-row glass">
+          <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="q" type="search" placeholder="Search restaurants…" aria-label="Search restaurants"></label>
+          <button class="fbtn" type="button" data-sheet="sheet-rest" aria-haspopup="dialog" aria-controls="sheet-rest"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Filters</span><b class="fbadge" hidden></b></button>
+          <div class="more" id="rest-more">
+            <button class="icon-btn" type="button" id="more-btn" aria-label="Sync and import" aria-haspopup="menu" aria-expanded="false" aria-controls="more-pop"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+            <div class="more-pop glass" id="more-pop" role="menu" hidden>
+              <button class="gbtn primary" id="sync" data-state="idle" role="menuitem"><span id="sync-label">Sync now</span></button>
+              <button class="gbtn" id="pause" aria-pressed="false" role="menuitem">Pause sync</button>
+              <button class="gbtn" id="import-btn" role="menuitem">Import file</button>
+            </div>
+            <input type="file" id="import-file" accept=".json,.geojson,.osm,.xml,application/json" hidden>
+          </div>
+        </div>
+        <div class="sub-row">
+          <div class="tabs" id="tabs" data-v="todo" role="group" aria-label="View">
+            <span class="thumb" aria-hidden="true"></span>
+            <button id="v-todo" aria-pressed="true">To call</button>
+            <button id="v-done" aria-pressed="false">Called</button>
+          </div>
+          <div class="menu" id="sortmenu">
+            <button class="menu-btn" id="sort-btn" aria-haspopup="menu" aria-expanded="false"><span id="sort-label">Nearest first</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <ul class="menu-list glass" id="sort-list" role="menu" aria-label="Sort">
+              <span class="menu-hl" id="menu-hl" aria-hidden="true"></span>
+              <li><button role="menuitemradio" data-sort="near" aria-checked="true"><span>Nearest first<small>Closest to Rockville</small></span><svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>
+              <li><button role="menuitemradio" data-sort="town" aria-checked="false"><span>By town<small>Grouped A to Z</small></span><svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>
+              <li><button role="menuitemradio" data-sort="new" aria-checked="false"><span>Newest first<small>Recently added to the map</small></span><svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>
+            </ul>
+          </div>          <span id="rest-count" class="leads-count"></span>
+        </div>
+        <p class="sync-line" id="rest-sync"><span id="sync-info">Not synced yet</span> <span id="sync-mini"></span></p>
+      </div>
+      <div id="rest-grid" class="leads-grid rest-grid"></div>
       <div id="list" class="stage-msg" hidden></div>
       <div id="carousel">
         <div class="stage" id="stage" tabindex="0" aria-roledescription="carousel" aria-label="Restaurants, use left and right arrow keys"><div class="track" id="track"></div></div>
@@ -104,31 +113,20 @@
       </div>
     </section>
     <section id="leads-view" aria-label="Business leads" hidden>
-      <div class="leads-filters">
-        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="lq" type="search" placeholder="Search name, city, category or county" aria-label="Search business leads"></label>
-        <div class="tabs" id="leads-tabs" data-v="todo" role="group" aria-label="Leads view">
-          <span class="thumb" aria-hidden="true"></span>
-          <button id="lv-todo" aria-pressed="true">To call</button>
-          <button id="lv-done" aria-pressed="false">Called</button>
+      <div class="toolbar">
+        <div class="tool-row glass">
+          <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="lq" type="search" placeholder="Search leads…" aria-label="Search business leads"></label>
+          <button class="fbtn" type="button" data-sheet="sheet-leads" aria-haspopup="dialog" aria-controls="sheet-leads"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Filters</span><b class="fbadge" hidden></b></button>
         </div>
-        <select id="lf-cat" aria-label="Filter by category"><option value="">All categories</option></select>
-        <select id="lf-county" aria-label="Filter by county"><option value="">All counties</option></select>
-        <select id="lf-status" aria-label="Filter by website status">
-          <option value="">All website statuses</option>
-          <option>No Website</option>
-          <option>Social Media Only</option>
-          <option>Website Unlinked</option>
-          <option>Needs Verification</option>
-          <option>Outdated Website</option>
-        </select>
-        <select id="lf-sort" aria-label="Sort leads">
-          <option value="score">Highest score</option>
-          <option value="rating">Rating</option>
-          <option value="reviews">Most reviews</option>
-          <option value="name">Name A&ndash;Z</option>
-        </select>
-        <span id="leads-count" class="leads-count"></span>
+        <div class="sub-row">
+          <div class="tabs" id="leads-tabs" data-v="todo" role="group" aria-label="Leads view">
+            <span class="thumb" aria-hidden="true"></span>
+            <button id="lv-todo" aria-pressed="true">To call</button>
+            <button id="lv-done" aria-pressed="false">Called</button>
+          </div>
+          <span id="leads-count" class="leads-count"></span>
+        </div>
       </div>
       <div class="type-tabs" id="lead-type-tabs" role="group" aria-label="Business type"></div>
       <div id="leads-empty" class="stage-msg" hidden></div>
@@ -139,30 +137,20 @@
       </details>
     </section>
     <section id="wleads-view" aria-label="Website leads" hidden>
-      <div class="leads-filters">
-        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="wq" type="search" placeholder="Search name, city, category or county" aria-label="Search website leads"></label>
-        <div class="tabs" id="wleads-tabs" data-v="todo" role="group" aria-label="Website leads view">
-          <span class="thumb" aria-hidden="true"></span>
-          <button id="wv-todo" aria-pressed="true">To call</button>
-          <button id="wv-done" aria-pressed="false">Called</button>
+      <div class="toolbar">
+        <div class="tool-row glass">
+          <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="wq" type="search" placeholder="Search leads…" aria-label="Search website leads"></label>
+          <button class="fbtn" type="button" data-sheet="sheet-web" aria-haspopup="dialog" aria-controls="sheet-web"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Filters</span><b class="fbadge" hidden></b></button>
         </div>
-        <select id="wf-class" aria-label="Filter by lead type">
-          <option value="">All lead types</option>
-          <option>New Lead – Very Poor Website</option>
-          <option>New Lead – Poor Website</option>
-          <option>No Website</option>
-          <option>Needs Verification</option>
-        </select>
-        <select id="wf-county" aria-label="Filter by county"><option value="">All counties</option></select>
-        <select id="wf-sort" aria-label="Sort website leads">
-          <option value="opp">Highest opportunity</option>
-          <option value="quality">Worst website first</option>
-          <option value="new">Newest first</option>
-          <option value="name">Name A&ndash;Z</option>
-        </select>
-        <span id="wleads-count" class="leads-count"></span>
-        <a class="gbtn" href="/auditor" id="open-auditor">Open Website Auditor</a>
+        <div class="sub-row">
+          <div class="tabs" id="wleads-tabs" data-v="todo" role="group" aria-label="Website leads view">
+            <span class="thumb" aria-hidden="true"></span>
+            <button id="wv-todo" aria-pressed="true">To call</button>
+            <button id="wv-done" aria-pressed="false">Called</button>
+          </div>
+          <span id="wleads-count" class="leads-count"></span>
+        </div>
       </div>
       <div id="wleads-empty" class="stage-msg" hidden></div>
       <div id="wleads-grid" class="leads-grid"></div>
@@ -183,15 +171,19 @@
         </div>
         <div class="df-foot"><span class="subtitle">Drafts are shared with everyone signed in.</span><button class="gbtn primary" id="df-save" type="submit">Add lead</button></div>
       </form>
-      <div class="leads-filters">
-        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="dq" type="search" placeholder="Search drafted leads" aria-label="Search drafted leads"></label>
-        <div class="tabs" id="drafts-tabs" data-v="todo" role="group" aria-label="Drafts view">
-          <span class="thumb" aria-hidden="true"></span>
-          <button id="dv-todo" aria-pressed="true">To call</button>
-          <button id="dv-done" aria-pressed="false">Called</button>
+      <div class="toolbar">
+        <div class="tool-row glass">
+          <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="dq" type="search" placeholder="Search drafts…" aria-label="Search drafted leads"></label>
         </div>
-        <span id="drafts-count" class="leads-count"></span>
+        <div class="sub-row">
+          <div class="tabs" id="drafts-tabs" data-v="todo" role="group" aria-label="Drafts view">
+            <span class="thumb" aria-hidden="true"></span>
+            <button id="dv-todo" aria-pressed="true">To call</button>
+            <button id="dv-done" aria-pressed="false">Called</button>
+          </div>
+          <span id="drafts-count" class="leads-count"></span>
+        </div>
       </div>
       <div id="drafts-empty" class="stage-msg" hidden></div>
       <div id="drafts-grid" class="leads-grid"></div>
@@ -204,8 +196,48 @@
       <div id="notes-list" class="notes-list"></div>
     </section>
   </div>
-  <p class="foot">Drag, scroll or use the arrow keys to move through the list. Hold the circle to mark a call done. Restaurant data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <span id="foot-auditor"><a class="link-btn" href="/auditor">Website Auditor</a> · </span><button class="link-btn" id="signout">Sign out</button></p>
+  <p class="foot">Hold the circle on a restaurant to mark a call done. Restaurant data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <span id="foot-auditor"><a class="link-btn" href="/auditor">Website Auditor</a> · </span><button class="link-btn" id="signout">Sign out</button></p>
 </main>
+
+<div class="sheet" id="sheet-rest" role="dialog" aria-modal="true" aria-labelledby="sheet-rest-t" hidden>
+  <div class="sheet-scrim" data-sheet-cancel></div>
+  <div class="sheet-panel glass">
+    <span class="sheet-grab" aria-hidden="true"></span>
+    <div class="sheet-head"><h3 id="sheet-rest-t">Filters</h3><button class="icon-btn" type="button" data-sheet-cancel aria-label="Close filters"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="sheet-grid">
+      <label class="toggle sheet-toggle"><input type="checkbox" id="f-phone" data-filter><i aria-hidden="true"></i>Only restaurants with a phone number</label>
+    </div>
+    <div class="sheet-foot"><button class="gbtn" type="button" data-sheet-reset>Reset</button><button class="gbtn primary" type="button" data-sheet-apply>Apply</button></div>
+  </div>
+</div>
+<div class="sheet" id="sheet-leads" role="dialog" aria-modal="true" aria-labelledby="sheet-leads-t" hidden>
+  <div class="sheet-scrim" data-sheet-cancel></div>
+  <div class="sheet-panel glass">
+    <span class="sheet-grab" aria-hidden="true"></span>
+    <div class="sheet-head"><h3 id="sheet-leads-t">Filters</h3><button class="icon-btn" type="button" data-sheet-cancel aria-label="Close filters"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="sheet-grid">
+      <label class="fld sheet-fld"><span>Category</span><select data-filter id="lf-cat" aria-label="Filter by category"><option value="">All categories</option></select></label>
+      <label class="fld sheet-fld"><span>County</span><select data-filter id="lf-county" aria-label="Filter by county"><option value="">All counties</option></select></label>
+      <label class="fld sheet-fld"><span>Website status</span><select data-filter id="lf-status" aria-label="Filter by website status"><option value="">All website statuses</option><option>No Website</option><option>Social Media Only</option><option>Website Unlinked</option><option>Needs Verification</option><option>Outdated Website</option></select></label>
+      <label class="fld sheet-fld"><span>Sort by</span><select id="lf-sort" aria-label="Sort leads"><option value="score">Highest score</option><option value="rating">Rating</option><option value="reviews">Most reviews</option><option value="name">Name A&ndash;Z</option></select></label>
+    </div>
+    <div class="sheet-foot"><button class="gbtn" type="button" data-sheet-reset>Reset</button><button class="gbtn primary" type="button" data-sheet-apply>Apply</button></div>
+  </div>
+</div>
+<div class="sheet" id="sheet-web" role="dialog" aria-modal="true" aria-labelledby="sheet-web-t" hidden>
+  <div class="sheet-scrim" data-sheet-cancel></div>
+  <div class="sheet-panel glass">
+    <span class="sheet-grab" aria-hidden="true"></span>
+    <div class="sheet-head"><h3 id="sheet-web-t">Filters</h3><button class="icon-btn" type="button" data-sheet-cancel aria-label="Close filters"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="sheet-grid">
+      <label class="fld sheet-fld"><span>Lead type</span><select data-filter id="wf-class" aria-label="Filter by lead type"><option value="">All lead types</option><option>New Lead – Very Poor Website</option><option>New Lead – Poor Website</option><option>No Website</option><option>Needs Verification</option></select></label>
+      <label class="fld sheet-fld"><span>County</span><select data-filter id="wf-county" aria-label="Filter by county"><option value="">All counties</option></select></label>
+      <label class="fld sheet-fld"><span>Sort by</span><select id="wf-sort" aria-label="Sort website leads"><option value="opp">Highest opportunity</option><option value="quality">Worst website first</option><option value="new">Newest first</option><option value="name">Name A&ndash;Z</option></select></label>
+    </div>
+    <a class="link-btn sheet-link" href="/auditor" id="open-auditor">Open the Website Auditor ↗</a>
+    <div class="sheet-foot"><button class="gbtn" type="button" data-sheet-reset>Reset</button><button class="gbtn primary" type="button" data-sheet-apply>Apply</button></div>
+  </div>
+</div>
 
 <div class="toast glass" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button class="gbtn primary" id="toast-undo">Undo</button></div>
 

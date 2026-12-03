@@ -91,6 +91,9 @@ function counts(){
   $("st-done").textContent=done.size.toLocaleString();
   $("st-new").textContent=nw.toLocaleString();
 }
+// tel: link for a phone number as people write it ("(301) 555-0100", "+1 301…").
+function telHref(p){ const d=String(p||"").replace(/[^\d+]/g,""); return d?"tel:"+(d.startsWith("+")?d:(d.length===10?"+1"+d:d)):""; }
+function callBtn(phone,name){ const h=telHref(phone); return h?`<a class="gbtn call-btn" href="${esc(h)}" aria-label="Call ${esc(name)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>Call</a>`:""; }
 function cardHTML(it,isDone){
   const isNew=!isDone&&it.f&&Date.now()-it.f<NEW_FOR;
   const d=it.la?Math.round(miles(HOME,{lat:it.la,lon:it.lo})):null;
@@ -109,7 +112,7 @@ function cardHTML(it,isDone){
       :`<button class="hold" data-hold="${esc(it.i)}" aria-label="Hold to mark ${esc(it.n)} as called">
         <svg viewBox="0 0 52 52" width="52" height="52" aria-hidden="true"><circle class="track" cx="26" cy="26" r="25" fill="none" stroke-width="2"/><circle class="fill" cx="26" cy="26" r="25" fill="none" stroke-width="2.6" stroke-linecap="round"/></svg>
         <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-      </button><span>Hold when you've called</span>`}
+      </button><span class="hold-hint">Hold when you've called</span>${callBtn(it.p,it.n)}`}
     </div>
   </div>`;
 }
@@ -135,10 +138,22 @@ function render(){
     else items.sort((a,b)=>(b.f||0)-(a.f||0)||a.n.localeCompare(b.n));
   }
   const empty=!items.length;
-  $("list").hidden=!empty; $("carousel").hidden=empty;
+  $("list").hidden=!empty; $("carousel").hidden=true; $("rest-grid").hidden=empty;
   if(empty) $("list").innerHTML=emptyHTML();
-  Car.set(items,view==="done",carReset); carReset=false;
+  else renderRestGrid(items);
+  const total=view==="done"?done.size:allTodo().length;
+  $("rest-count").textContent=`${items.length.toLocaleString()} of ${total.toLocaleString()} ${view==="done"?"called":"to call"}`;
+  carReset=false;
 }
+// Restaurants render as a vertical list (like Business leads), a page at a time.
+function renderRestGrid(items){
+  if(carReset) shown=PAGE;
+  const isDone=view==="done";
+  const page=items.slice(0,shown);
+  $("rest-grid").innerHTML=page.map(it=>`<article class="card rest-card${leaving.has(it.i)?" leaving":""}" data-id="${esc(it.i)}">${cardHTML(it,isDone)}</article>`).join("")
+    +(items.length>shown?`<button class="gbtn show-more" id="rest-show-more">Show ${Math.min(PAGE,items.length-shown).toLocaleString()} more</button>`:"");
+}
+document.addEventListener("click",e=>{ if(e.target.closest("#rest-show-more")){ shown+=PAGE; render(); } });
 
 /* ---------- business leads ---------- */
 // Figures hardcoded from lead-generation-agent/data/search_progress.json (2026-11-26).
@@ -192,7 +207,7 @@ function leadCardHTML(l,isDone){
     </div>`:""}
     <div class="c-foot">
       ${isDone?`<span style="flex:1">Called ${d&&d.by?(d.by===myName()?"by you ":`by ${esc(d.by)} `):""}${d?esc(ago(d.doneAt)):""}</span><button class="gbtn" data-lead-restore="${esc(l.id)}">Put back</button>`
-      :`<button class="gbtn primary" data-lead-call="${esc(l.id)}">Mark called</button>`}
+      :`${callBtn(l.phone,l.name)}<button class="gbtn primary" data-lead-call="${esc(l.id)}">Mark called</button>`}
     </div>
   </article>`;
 }
@@ -301,6 +316,8 @@ function setMode(m){
   if(m==="drafts"||m==="notes") fetchTeam();
   if(typeof positionThumb==="function") requestAnimationFrame(positionThumb);
   if(typeof heartbeat==="function"&&authed) heartbeat();
+  document.querySelector(".stats").hidden=m==="notes"; $("stats-cap").hidden=m==="notes";
+  $("stats-cap").textContent="Counts for "+({leads:"Business leads",wleads:"Website leads",drafts:"Drafts"}[m]||"Restaurants");
   render();
 }
 $("m-rest").onclick=()=>setMode("restaurants");
@@ -346,7 +363,7 @@ function wleadCardHTML(l,isDone){
     <textarea class="wl-notes" data-wnote="${esc(l.id)}" placeholder="Notes (saved for everyone)" aria-label="Notes for ${esc(l.name)}">${esc(l.notes||"")}</textarea>
     <div class="c-foot">
       ${isDone?`<span style="flex:1">Called ${d&&d.by?(d.by===myName()?"by you ":`by ${esc(d.by)} `):""}${d?esc(ago(d.doneAt)):""}</span><button class="gbtn" data-wlead-restore="${esc(l.id)}">Put back</button>`
-      :`<button class="gbtn primary" data-wlead-call="${esc(l.id)}">Mark called</button><span class="lead-src">Audited ${esc(ago(l.auditedAt))}</span>`}
+      :`${callBtn(l.phone,l.name)}<button class="gbtn primary" data-wlead-call="${esc(l.id)}">Mark called</button><span class="lead-src">Audited ${esc(ago(l.auditedAt))}</span>`}
     </div>
   </article>`;
 }
@@ -417,6 +434,10 @@ function positionThumb(){
   const tabs=$("mode-tabs"), btn=tabs.querySelector('button[aria-pressed="true"]'), th=tabs.querySelector(".thumb");
   if(!btn||btn.hidden){th.style.opacity=0;return}
   th.style.opacity=1; th.style.width=btn.offsetWidth+"px"; th.style.transform=`translateX(${btn.offsetLeft-3}px)`;
+  const l=btn.offsetLeft, r=l+btn.offsetWidth;
+  if(l<tabs.scrollLeft+8) tabs.scrollTo({left:Math.max(0,l-24),behavior:RM_UI?"auto":"smooth"});
+  else if(r>tabs.scrollLeft+tabs.clientWidth-8) tabs.scrollTo({left:r-tabs.clientWidth+24,behavior:RM_UI?"auto":"smooth"});
+  edgeFade(tabs);
 }
 addEventListener("resize",()=>positionThumb());
 
@@ -425,6 +446,7 @@ function applyRole(){
   $("m-web").hidden=!canSee("wleads");
   $("m-auditor").hidden=role!=="owner";
   for(const id of ["sync","pause","import-btn"]) $(id).hidden=role!=="owner";
+  $("rest-more").hidden=role!=="owner";
   $("access").hidden=role!=="owner";
   $("foot-auditor").hidden=role!=="owner"; $("open-auditor").hidden=role!=="owner";
   $("vis-business").checked=team.showBusiness; $("vis-website").checked=team.showWebsite;
@@ -498,7 +520,7 @@ function draftCardHTML(d){
     <div class="c-links">${links.map(([t,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join("")}</div>
     <div class="c-foot">
       ${done?`<span style="flex:1">Called${d.called.by?" by "+(d.called.by===myName()?"you":esc(d.called.by)):""} ${esc(ago(d.called.at))}</span><button class="gbtn" data-dcall="${esc(d.id)}" data-v="0">Put back</button>`
-      :`<button class="gbtn primary" data-dcall="${esc(d.id)}" data-v="1">Mark called</button>`}
+      :`${callBtn(d.phone,d.name)}<button class="gbtn primary" data-dcall="${esc(d.id)}" data-v="1">Mark called</button>`}
       <button class="link-btn" data-dedit="${esc(d.id)}">Edit</button>${canDel?`<button class="link-btn danger" data-ddel="${esc(d.id)}">Delete</button>`:""}
     </div>
   </article>`;
@@ -584,6 +606,62 @@ function confirmInline(btn){
   setTimeout(()=>{ if(btn.isConnected){ btn.dataset.armed=""; btn.textContent=o; } },3000);
   return false;
 }
+
+/* ---------- mobile UI: filter sheets, ⋯ menu, scroll fades ---------- */
+const RM_UI=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function edgeFade(el){ if(!el) return; const over=el.scrollWidth>el.clientWidth+2; el.classList.toggle("fade-r",over&&el.scrollLeft+el.clientWidth<el.scrollWidth-2); el.classList.toggle("fade-l",over&&el.scrollLeft>2); }
+for(const id of ["mode-tabs","lead-type-tabs"]){ const el=$(id); el.addEventListener("scroll",()=>edgeFade(el),{passive:true}); }
+addEventListener("resize",()=>{ edgeFade($("mode-tabs")); edgeFade($("lead-type-tabs")); });
+new MutationObserver(()=>edgeFade($("lead-type-tabs"))).observe($("lead-type-tabs"),{childList:true});
+
+const filterCtrls=sh=>[...sh.querySelectorAll("select,input[type=checkbox]")];
+const isDefault=c=>c.type==="checkbox"?!c.checked:c.selectedIndex<=0;
+function setCtrl(c,v){ if(c.type==="checkbox") c.checked=v; else c.value=v; c.dispatchEvent(new Event("change",{bubbles:true})); }
+function updateBadges(){
+  for(const sh of document.querySelectorAll(".sheet")){
+    const n=[...sh.querySelectorAll("[data-filter]")].filter(c=>!isDefault(c)).length;
+    for(const b of document.querySelectorAll(`[data-sheet="${sh.id}"]`)){
+      const badge=b.querySelector(".fbadge"); badge.hidden=!n; badge.textContent=n;
+      b.setAttribute("aria-label",n?`Filters, ${n} active`:"Filters");
+    }
+  }
+}
+let openSheet=null, sheetSnap=null, sheetOpener=null;
+function showSheet(sh,opener){
+  sheetSnap=filterCtrls(sh).map(c=>c.type==="checkbox"?c.checked:c.value);
+  openSheet=sh; sheetOpener=opener; sh.hidden=false; document.body.classList.add("sheet-open");
+  requestAnimationFrame(()=>sh.classList.add("open"));
+  setTimeout(()=>(sh.querySelector("select,input")||sh.querySelector("button")).focus({preventScroll:true}),RM_UI?0:200);
+}
+function hideSheet(keep){
+  const sh=openSheet; if(!sh) return;
+  // Changes apply live behind the sheet; closing without Apply puts them back.
+  if(!keep&&sheetSnap) filterCtrls(sh).forEach((c,i)=>{ const v=sheetSnap[i]; if((c.type==="checkbox"?c.checked:c.value)!==v) setCtrl(c,v); });
+  sh.classList.remove("open"); document.body.classList.remove("sheet-open");
+  setTimeout(()=>{ sh.hidden=true; },RM_UI?0:260);
+  openSheet=null; sheetSnap=null; updateBadges();
+  if(sheetOpener) sheetOpener.focus({preventScroll:true});
+}
+document.addEventListener("click",e=>{
+  const opener=e.target.closest("[data-sheet]"); if(opener){ showSheet($(opener.dataset.sheet),opener); return; }
+  if(!openSheet) return;
+  if(e.target.closest("[data-sheet-cancel]")) hideSheet(false);
+  else if(e.target.closest("[data-sheet-apply]")) hideSheet(true);
+  else if(e.target.closest("[data-sheet-reset]")){ filterCtrls(openSheet).forEach(c=>{ if(c.type==="checkbox"){ if(c.checked) setCtrl(c,false); } else if(c.selectedIndex>0){ c.selectedIndex=0; c.dispatchEvent(new Event("change",{bubbles:true})); } }); updateBadges(); }
+});
+document.addEventListener("change",e=>{ if(e.target.closest&&e.target.closest(".sheet")) updateBadges(); });
+
+const moreBtn=$("more-btn"), morePop=$("more-pop");
+function setMore(open){ morePop.hidden=!open; moreBtn.setAttribute("aria-expanded",String(open)); if(open) morePop.querySelector("button:not([hidden])")?.focus({preventScroll:true}); }
+moreBtn.onclick=e=>{ e.stopPropagation(); setMore(morePop.hidden); };
+morePop.addEventListener("click",e=>{ if(e.target.closest("button")) setMore(false); });
+document.addEventListener("pointerdown",e=>{ if(!morePop.hidden&&!$("rest-more").contains(e.target)) setMore(false); });
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape") return;
+  if(openSheet){ e.preventDefault(); hideSheet(false); }
+  else if(!morePop.hidden){ setMore(false); moreBtn.focus(); }
+});
+updateBadges();
 
 /* ---------- curved carousel ---------- */
 const Car=(()=>{
@@ -835,7 +913,8 @@ function showToast(text,id){
 $("toast-undo").onclick=()=>{ if(lastDone){restore(lastDone);lastDone=null} $("toast").classList.remove("show"); };
 
 /* ---------- sync (the server asks OpenStreetMap, one region at a time) ---------- */
-function setSync(state,label,info){ const b=$("sync"); b.dataset.state=state; $("sync-label").textContent=label; if(info!==undefined) $("sync-info").innerHTML=info; }
+function setSync(state,label,info){ const b=$("sync"); b.dataset.state=state; $("sync-label").textContent=label; if(info!==undefined) $("sync-info").innerHTML=info;
+  $("more-btn").dataset.state=state; $("sync-mini").textContent=state==="busy"?"· "+label:""; }
 function syncInfo(){
   const times=[...tiles.values()].map(t=>t.syncedAt||0); if(!times.length) return lastErr?`<span class="err">${esc(lastErr)}</span>`:"Not synced yet";
   const newest=Math.max(...times);
